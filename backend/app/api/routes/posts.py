@@ -11,7 +11,14 @@ from app.db.session import get_db
 from app.models.enums import PostStatus
 from app.models.post import Post
 from app.models.user import User
-from app.schemas.post import DraftCreateRequest, DraftDetailResponse
+from app.schemas.post import (
+    DraftCreateRequest,
+    DraftDetailResponse,
+    DraftPreviewResponse,
+    PublishRequest,
+    PublishResponse,
+)
+from app.services.sanitizer import build_public_preview
 
 router = APIRouter(prefix="/posts")
 
@@ -107,3 +114,126 @@ def get_draft(
         )
 
     return _post_to_draft_detail(post)
+
+
+@router.post("/drafts/{post_id}/preview", response_model=DraftPreviewResponse)
+def preview_draft(
+    post_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> DraftPreviewResponse:
+    post = db.get(Post, post_id)
+
+    if post is None:
+        raise ApiException(
+            status_code=404,
+            error_code="post_not_found",
+            message_key="posts.errors.not_found",
+        )
+
+    if post.owner_user_id != current_user.id:
+        raise ApiException(
+            status_code=403,
+            error_code="forbidden",
+            message_key="posts.errors.forbidden",
+        )
+
+    if post.status != PostStatus.DRAFT:
+        raise ApiException(
+            status_code=400,
+            error_code="post_not_draft",
+            message_key="posts.errors.not_draft",
+        )
+
+    # Generate public title and description on the fly
+    title_public, description_public = build_public_preview(
+        post_type=post.post_type.value,
+        category=post.category.value,
+        description_private=post.description_private,
+        location_text=post.location_text,
+        locale=current_user.locale.value if hasattr(current_user, "locale") and current_user.locale else "vi"
+    )
+
+    return DraftPreviewResponse(
+        id=post.id,
+        post_type=post.post_type,
+        category=post.category,
+        title_public=title_public,
+        description_public=description_public,
+        location_text=post.location_text,
+        event_time_start=post.event_time_start,
+        event_time_end=post.event_time_end,
+        status=post.status.value,
+    )
+
+
+@router.post("/drafts/{post_id}/publish", response_model=PublishResponse)
+def publish_draft(
+    post_id: UUID,
+    payload: PublishRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> PublishResponse:
+    post = db.get(Post, post_id)
+
+    if post is None:
+        raise ApiException(
+            status_code=404,
+            error_code="post_not_found",
+            message_key="posts.errors.not_found",
+        )
+
+    if post.owner_user_id != current_user.id:
+        raise ApiException(
+            status_code=403,
+            error_code="forbidden",
+            message_key="posts.errors.forbidden",
+        )
+
+    if post.status != PostStatus.DRAFT:
+        raise ApiException(
+            status_code=400,
+            error_code="post_not_draft",
+            message_key="posts.errors.not_draft",
+        )
+
+    if not payload.confirm:
+        raise ApiException(
+            status_code=400,
+            error_code="publish_not_confirmed",
+            message_key="posts.errors.not_confirmed",
+        )
+
+    # Re-run sanitizer server-side
+    title_public, description_public = build_public_preview(
+        post_type=post.post_type.value,
+        category=post.category.value,
+        description_private=post.description_private,
+        location_text=post.location_text,
+        locale=current_user.locale.value if hasattr(current_user, "locale") and current_user.locale else "vi"
+    )
+
+    # Save to DB and change status to active
+    post.title_public = title_public
+    post.description_public = description_public
+    post.status = PostStatus.ACTIVE
+
+    db.add(post)
+    db.commit()
+    db.refresh(post)
+
+    return PublishResponse(
+        id=post.id,
+        owner_user_id=post.owner_user_id,
+        post_type=post.post_type,
+        category=post.category,
+        title_public=post.title_public,
+        description_public=post.description_public,
+        location_text=post.location_text,
+        location_normalized=post.location_normalized,
+        event_time_start=post.event_time_start,
+        event_time_end=post.event_time_end,
+        status=post.status.value,
+        created_at=post.created_at,
+        updated_at=post.updated_at,
+    )

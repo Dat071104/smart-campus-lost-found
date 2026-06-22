@@ -5,8 +5,8 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 
 import { useAuth } from "../../auth/auth-context";
-import { createDraft } from "../api/posts-api";
-import type { PostType, PostCategory, DraftCreateRequest } from "../api/posts-api";
+import { createDraft, generatePreview, confirmPublish } from "../api/posts-api";
+import type { PostType, PostCategory, DraftCreateRequest, DraftPreviewResponse } from "../api/posts-api";
 import { getAuthMessageKey } from "../../auth/auth-context";
 
 const postTypes: PostType[] = ["lost", "found"];
@@ -57,6 +57,10 @@ export function CreateDraftForm() {
   const [step, setStep] = useState(1);
   const [serverError, setServerError] = useState<string | null>(null);
   const [submittedDraft, setSubmittedDraft] = useState<boolean>(false);
+  const [previewData, setPreviewData] = useState<DraftPreviewResponse | null>(null);
+  const [isConfirmed, setIsConfirmed] = useState<boolean>(false);
+  const [isPublishing, setIsPublishing] = useState<boolean>(false);
+  const [publishedPost, setPublishedPost] = useState<boolean>(false);
 
   const {
     register,
@@ -95,6 +99,35 @@ export function CreateDraftForm() {
     );
   }
 
+  const handlePublish = async () => {
+    if (!isConfirmed || !previewData) return;
+    setIsPublishing(true);
+    setServerError(null);
+    try {
+      await confirmPublish(previewData.id, token!);
+      setPublishedPost(true);
+    } catch (error) {
+      setServerError(getAuthMessageKey(error, "errors.request_failed"));
+    } finally {
+      setIsPublishing(false);
+    }
+  };
+
+  const handleKeepDraft = () => {
+    setSubmittedDraft(true);
+  };
+
+  if (publishedPost) {
+    return (
+      <div className="rounded-2xl border border-line bg-panel p-6 text-center space-y-4">
+        <h2 className="text-xl font-bold text-green-700">
+          {t("createPost.publishSuccess.title")}
+        </h2>
+        <p className="text-sm text-ink/70">{t("createPost.publishSuccess.message")}</p>
+      </div>
+    );
+  }
+
   if (submittedDraft) {
     return (
       <div className="rounded-2xl border border-line bg-panel p-6 text-center">
@@ -102,6 +135,75 @@ export function CreateDraftForm() {
           {t("createPost.success.title")}
         </h2>
         <p className="text-sm text-ink/70">{t("createPost.success.message")}</p>
+      </div>
+    );
+  }
+
+  if (previewData) {
+    return (
+      <div className="rounded-2xl border border-line bg-panel p-6 space-y-6">
+        <div className="space-y-2 text-left">
+          <h2 className="text-lg font-semibold text-accent">
+            {t("createPost.preview.title")}
+          </h2>
+          <p className="text-sm text-ink/70 bg-accentSoft p-3.5 rounded-xl border border-accent/25">
+            {t("createPost.preview.help")}
+          </p>
+        </div>
+
+        <div className="space-y-4 rounded-xl border border-line bg-white p-4 text-left">
+          <div>
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-ink/50 mb-1">
+              {t("createPost.preview.publicTitle")}
+            </h3>
+            <p className="text-sm font-semibold text-ink bg-slate-50 p-2.5 rounded-lg border border-slate-100">
+              {previewData.title_public}
+            </p>
+          </div>
+
+          <div>
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-ink/50 mb-1">
+              {t("createPost.preview.publicDescription")}
+            </h3>
+            <p className="text-sm text-ink bg-slate-50 p-2.5 rounded-lg border border-slate-100 whitespace-pre-wrap min-h-[80px]">
+              {previewData.description_public || "—"}
+            </p>
+          </div>
+        </div>
+
+        {serverError && (
+          <p className="text-sm text-red-600 font-medium text-left">{serverError}</p>
+        )}
+
+        <label className="flex items-start gap-3 cursor-pointer group text-left">
+          <input
+            type="checkbox"
+            checked={isConfirmed}
+            onChange={(e) => setIsConfirmed(e.target.checked)}
+            className="mt-1 h-4 w-4 rounded border-line text-accent focus:ring-accent"
+          />
+          <span className="text-sm text-ink/80 group-hover:text-ink transition-colors font-medium">
+            {t("createPost.preview.confirmCheckbox")}
+          </span>
+        </label>
+
+        <div className="flex gap-3">
+          <button
+            type="button"
+            onClick={handleKeepDraft}
+            className="flex-1 rounded-full border border-line bg-white py-2.5 text-sm font-medium text-ink hover:bg-slate-50 transition-colors"
+          >
+            {t("createPost.preview.saveDraftButton")}
+          </button>
+          <button
+            type="button"
+            onClick={handlePublish}
+            disabled={!isConfirmed || isPublishing}
+            className="flex-1 rounded-full bg-accent py-2.5 text-sm font-medium text-white hover:bg-accent/90 disabled:opacity-50 transition-all shadow-sm"
+          >
+            {isPublishing ? "..." : t("createPost.preview.publishButton")}
+          </button>
+        </div>
       </div>
     );
   }
@@ -134,8 +236,9 @@ export function CreateDraftForm() {
     };
 
     try {
-      await createDraft(payload, token!);
-      setSubmittedDraft(true);
+      const draft = await createDraft(payload, token!);
+      const preview = await generatePreview(draft.id, token!);
+      setPreviewData(preview);
     } catch (error) {
       setServerError(getAuthMessageKey(error, "errors.request_failed"));
     }

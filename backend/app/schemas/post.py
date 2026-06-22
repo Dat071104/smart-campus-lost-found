@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 from datetime import datetime
 from uuid import UUID
@@ -52,4 +52,39 @@ class DraftListResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
 
+    model_config = {"from_attributes": True}
+
+
+class DraftPreviewResponse(BaseModel):
+    id: UUID
+    post_type: PostType
+    category: PostCategory
+    title_public: str
+    description_public: str | None
+    location_text: str | None
+    event_time_start: datetime | None
+    event_time_end: datetime | None
+    status: str
+
+    model_config = {"from_attributes": True}
+
+
+class PublishRequest(BaseModel):
+    confirm: bool = Field(..., description="Confirm preview has been reviewed")
+
+
+class PublishResponse(BaseModel):
+    id: UUID
+    owner_user_id: UUID
+    post_type: PostType
+    category: PostCategory
+    title_public: str
+    description_public: str | None
+    location_text: str | None
+    location_normalized: str | None
+    event_time_start: datetime | None
+    event_time_end: datetime | None
+    status: str
+    created_at: datetime
+    updated_at: datetime
     model_config = {"from_attributes": True}

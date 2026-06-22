@@ -113,6 +113,19 @@
       "title": "Draft saved!",
       "message": "Your draft has been saved. It is not publicly visible. You can continue processing it later."
     },
+    "preview": {
+      "title": "Public Post Preview",
+      "help": "This is the information that will be displayed publicly. Sensitive info has been automatically masked to protect your privacy.",
+      "publicTitle": "Public Title",
+      "publicDescription": "Public Description",
+      "confirmCheckbox": "I confirm that I have reviewed the preview and agree to make this information public.",
+      "publishButton": "Confirm and Publish",
+      "saveDraftButton": "Save as Draft Only"
+    },
+    "publishSuccess": {
+      "title": "Post Published!",
+      "message": "Your post has been successfully published and is now active on the system."
+    },
     "authRequired": {
       "title": "Login required",
       "message": "Please sign in to create a post.",

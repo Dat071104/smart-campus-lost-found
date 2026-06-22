@@ -113,6 +113,19 @@
       "title": "Da luu ban nhap!",
       "message": "Bai dang nhap cua ban da duoc luu. No khong hien thi cong khai. Ban co the tiep tuc xu ly o giai doan sau."
     },
+    "preview": {
+      "title": "Xem truoc tin dang cong khai",
+      "help": "Day la thong tin se duoc hien thi cong khai. Cac thong tin nhay cam da duoc tu dong an di de bao ve quyen rieng tu.",
+      "publicTitle": "Tieu de cong khai",
+      "publicDescription": "Mo ta cong khai",
+      "confirmCheckbox": "Toi xac nhan da kiem tra ky noi dung va dong y cong khai tin nay.",
+      "publishButton": "Dong y dang tin",
+      "saveDraftButton": "Chi luu ban nhap"
+    },
+    "publishSuccess": {
+      "title": "Dang tin thanh cong!",
+      "message": "Bai dang cua ban da duoc duyet va hoat dong cong khai tren he thong."
+    },
     "authRequired": {
       "title": "Can dang nhap",
       "message": "Vui long dang nhap de tao bai dang.",
