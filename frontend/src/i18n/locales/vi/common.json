@@ -65,8 +65,64 @@
     "description": "Phase 01 chi giu shell san sang cho danh sach bai dang o cac phase sau."
   },
   "createPost": {
-    "title": "Cho cho tao bai dang",
-    "description": "Luong tao draft duoc de lai sau phan foundation."
+    "title": "Tao bai dang nhap",
+    "description": "Bai dang se duoc luu o trang thai nhap. No se khong xuat hien cong khai.",
+    "step1": {
+      "label": "Buoc 1: Loai bai dang",
+      "postType": "Loai bai dang",
+      "lost": "Do that lac",
+      "found": "Do nhat duoc",
+      "category": "Danh muc",
+      "categories": {
+        "student_card": "The sinh vien",
+        "wallet": "Vi",
+        "phone": "Dien thoai",
+        "key": "Chia khoa",
+        "electronics": "Thiet bi dien tu",
+        "vehicle_related": "Phuong tien",
+        "other": "Khac"
+      }
+    },
+    "step2": {
+      "label": "Buoc 2: Mo ta",
+      "description": "Mo ta do vat",
+      "descriptionPlaceholder": "Mo ta do vat cua ban...",
+      "location": "Vi tri",
+      "locationPlaceholder": "Vi du: Thu vien tang 1",
+      "eventTimeStart": "Thoi gian bat dau",
+      "eventTimeEnd": "Thoi gian ket thuc"
+    },
+    "step3": {
+      "label": "Buoc 3: Xac nhan & gui",
+      "privateInfo": "Thong tin rieng tu",
+      "privateInfoPlaceholder": "Thong tin lien he, MSSV, ho ten...",
+      "privateInfoHelp": "Thong tin nay chi ban thay duoc. Se duoc an di truoc khi dang cong khai.",
+      "reviewTitle": "Xem lai truoc khi gui",
+      "reviewPostType": "Loai bai dang",
+      "reviewCategory": "Danh muc",
+      "reviewDescription": "Mo ta",
+      "reviewLocation": "Vi tri",
+      "reviewTimeStart": "Bat dau",
+      "reviewTimeEnd": "Ket thuc",
+      "reviewPrivate": "Thong tin rieng tu"
+    },
+    "submit": "Luu ban nhap",
+    "next": "Tiep",
+    "back": "Quay lai",
+    "success": {
+      "title": "Da luu ban nhap!",
+      "message": "Bai dang nhap cua ban da duoc luu. No khong hien thi cong khai. Ban co the tiep tuc xu ly o giai doan sau."
+    },
+    "authRequired": {
+      "title": "Can dang nhap",
+      "message": "Vui long dang nhap de tao bai dang.",
+      "login": "Dang nhap"
+    },
+    "validation": {
+      "postTypeRequired": "Vui long chon loai bai dang.",
+      "categoryRequired": "Vui long chon danh muc.",
+      "timeEndBeforeStart": "Thoi gian ket thuc khong duoc truoc thoi gian bat dau."
+    }
   },
   "myPosts": {
     "title": "Cho cho bai cua toi",

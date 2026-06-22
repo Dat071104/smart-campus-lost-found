@@ -21,19 +21,21 @@ class PostType(str, Enum):
 
 
 class PostCategory(str, Enum):
-    DOCUMENT = "document"
+    STUDENT_CARD = "student_card"
+    WALLET = "wallet"
+    PHONE = "phone"
+    KEY = "key"
     ELECTRONICS = "electronics"
-    PERSONAL_ITEM = "personal_item"
-    ACCESSORY = "accessory"
+    VEHICLE_RELATED = "vehicle_related"
     OTHER = "other"
 
 
 class PostStatus(str, Enum):
     DRAFT = "draft"
     ACTIVE = "active"
+    RETURNED = "returned"
     HIDDEN = "hidden"
-    RESOLVED = "resolved"
-    ARCHIVED = "archived"
+    EXPIRED = "expired"
 
 
 class ReportReason(str, Enum):

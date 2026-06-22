@@ -5,8 +5,11 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.core.security import hash_password
 from app.db.session import SessionLocal
 from app.main import app
+from app.models.enums import Locale, UserRole
+from app.models.user import User
 
 
 @pytest.fixture()
@@ -22,6 +25,61 @@ def db_session() -> Generator[Session, None, None]:
         yield session
     finally:
         session.close()
+
+
+@pytest.fixture()
+def auth_headers(client: TestClient) -> dict:
+    """Register and login a user, return auth headers."""
+    client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "user1@example.edu",
+            "password": "Password123!",
+            "locale": "vi",
+        },
+    )
+    login_response = client.post(
+        "/api/v1/auth/login",
+        json={
+            "email": "user1@example.edu",
+            "password": "Password123!",
+        },
+    )
+    assert login_response.status_code == 200
+    token = login_response.json()["access_token"]
+    return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture()
+def get_or_create_second_user_headers(client: TestClient):
+    """Factory fixture: returns a callable that returns second user's auth headers."""
+    _cached: dict | None = None
+
+    def _inner() -> dict:
+        nonlocal _cached
+        if _cached is not None:
+            return _cached
+        client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": "user2@example.edu",
+                "password": "Password123!",
+                "locale": "en",
+            },
+        )
+        login_response = client.post(
+            "/api/v1/auth/login",
+            json={
+                "email": "user2@example.edu",
+                "password": "Password123!",
+            },
+        )
+        assert login_response.status_code == 200
+        token = login_response.json()["access_token"]
+        _cached = {"Authorization": f"Bearer {token}"}
+        return _cached
+
+    return _inner
 
 
 @pytest.fixture(autouse=True)

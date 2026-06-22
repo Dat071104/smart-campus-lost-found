@@ -65,8 +65,64 @@
     "description": "Phase 01 keeps the shell ready for post listing in later phases."
   },
   "createPost": {
-    "title": "Create post placeholder",
-    "description": "Draft flow is intentionally deferred beyond foundation setup."
+    "title": "Create draft post",
+    "description": "Your post will be saved as a draft. It will not appear publicly.",
+    "step1": {
+      "label": "Step 1: Post type",
+      "postType": "Post type",
+      "lost": "Lost item",
+      "found": "Found item",
+      "category": "Category",
+      "categories": {
+        "student_card": "Student card",
+        "wallet": "Wallet",
+        "phone": "Phone",
+        "key": "Key",
+        "electronics": "Electronics",
+        "vehicle_related": "Vehicle related",
+        "other": "Other"
+      }
+    },
+    "step2": {
+      "label": "Step 2: Description",
+      "description": "Item description",
+      "descriptionPlaceholder": "Describe your item...",
+      "location": "Location",
+      "locationPlaceholder": "e.g. Library 1st floor",
+      "eventTimeStart": "Event start time",
+      "eventTimeEnd": "Event end time"
+    },
+    "step3": {
+      "label": "Step 3: Review & submit",
+      "privateInfo": "Private identifying info",
+      "privateInfoPlaceholder": "Contact info, student ID, full name...",
+      "privateInfoHelp": "Only you can see this. It will be masked before going public.",
+      "reviewTitle": "Review before submitting",
+      "reviewPostType": "Post type",
+      "reviewCategory": "Category",
+      "reviewDescription": "Description",
+      "reviewLocation": "Location",
+      "reviewTimeStart": "Start time",
+      "reviewTimeEnd": "End time",
+      "reviewPrivate": "Private info"
+    },
+    "submit": "Save draft",
+    "next": "Next",
+    "back": "Back",
+    "success": {
+      "title": "Draft saved!",
+      "message": "Your draft has been saved. It is not publicly visible. You can continue processing it later."
+    },
+    "authRequired": {
+      "title": "Login required",
+      "message": "Please sign in to create a post.",
+      "login": "Login"
+    },
+    "validation": {
+      "postTypeRequired": "Please select a post type.",
+      "categoryRequired": "Please select a category.",
+      "timeEndBeforeStart": "End time must not be before start time."
+    }
   },
   "myPosts": {
     "title": "My posts placeholder",

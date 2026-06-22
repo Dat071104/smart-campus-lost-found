@@ -1,0 +1,109 @@
+from __future__ import annotations
+
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, status
+from sqlalchemy.orm import Session
+
+from app.api.deps.auth import get_current_user
+from app.core.errors import ApiException
+from app.db.session import get_db
+from app.models.enums import PostStatus
+from app.models.post import Post
+from app.models.user import User
+from app.schemas.post import DraftCreateRequest, DraftDetailResponse
+
+router = APIRouter(prefix="/posts")
+
+
+def _validate_draft_payload(payload: DraftCreateRequest) -> None:
+    if payload.event_time_start is not None and payload.event_time_end is not None:
+        if payload.event_time_end < payload.event_time_start:
+            raise ApiException(
+                status_code=422,
+                error_code="invalid_time_range",
+                message_key="posts.errors.invalid_time_range",
+            )
+
+
+def _post_to_draft_detail(post: Post) -> DraftDetailResponse:
+    return DraftDetailResponse(
+        id=post.id,
+        owner_user_id=post.owner_user_id,
+        post_type=post.post_type,
+        category=post.category,
+        title_public=post.title_public,
+        description_public=post.description_public,
+        description_private=post.description_private,
+        raw_form_json_private=post.raw_form_json_private,
+        location_text=post.location_text,
+        location_normalized=post.location_normalized,
+        event_time_start=post.event_time_start,
+        event_time_end=post.event_time_end,
+        status=post.status.value,
+        created_at=post.created_at,
+        updated_at=post.updated_at,
+    )
+
+
+@router.post("/drafts", response_model=DraftDetailResponse, status_code=status.HTTP_201_CREATED)
+def create_draft(
+    payload: DraftCreateRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> DraftDetailResponse:
+    _validate_draft_payload(payload)
+
+    # Combine user description and private identifying info into description_private.
+    # title_public and description_public stay empty/null until Phase 4 sanitizer.
+    description_private_parts: list[str] = []
+    if payload.description:
+        description_private_parts.append(payload.description)
+    if payload.private_identifying_info:
+        description_private_parts.append("[PRIVATE INFO] " + payload.private_identifying_info)
+    combined_description_private = "\n\n".join(description_private_parts) if description_private_parts else None
+
+    post = Post(
+        owner_user_id=current_user.id,
+        post_type=payload.post_type,
+        category=payload.category,
+        title_public="",
+        description_public=None,
+        description_private=combined_description_private,
+        raw_form_json_private=payload.raw_form_json_private,
+        location_text=payload.location_text,
+        event_time_start=payload.event_time_start,
+        event_time_end=payload.event_time_end,
+        status=PostStatus.DRAFT,
+    )
+
+    db.add(post)
+    db.commit()
+    db.refresh(post)
+
+    return _post_to_draft_detail(post)
+
+
+@router.get("/drafts/{post_id}", response_model=DraftDetailResponse)
+def get_draft(
+    post_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> DraftDetailResponse:
+    post = db.get(Post, post_id)
+
+    if post is None:
+        raise ApiException(
+            status_code=404,
+            error_code="post_not_found",
+            message_key="posts.errors.not_found",
+        )
+
+    if post.owner_user_id != current_user.id:
+        raise ApiException(
+            status_code=403,
+            error_code="forbidden",
+            message_key="posts.errors.forbidden",
+        )
+
+    return _post_to_draft_detail(post)
