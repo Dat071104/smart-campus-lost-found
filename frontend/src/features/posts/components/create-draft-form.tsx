@@ -58,6 +58,7 @@ export function CreateDraftForm() {
   const [serverError, setServerError] = useState<string | null>(null);
   const [submittedDraft, setSubmittedDraft] = useState<boolean>(false);
   const [previewData, setPreviewData] = useState<DraftPreviewResponse | null>(null);
+  const [previewToken, setPreviewToken] = useState<string | null>(null);
   const [isConfirmed, setIsConfirmed] = useState<boolean>(false);
   const [isPublishing, setIsPublishing] = useState<boolean>(false);
   const [publishedPost, setPublishedPost] = useState<boolean>(false);
@@ -100,11 +101,11 @@ export function CreateDraftForm() {
   }
 
   const handlePublish = async () => {
-    if (!isConfirmed || !previewData) return;
+    if (!isConfirmed || !previewData || !previewToken) return;
     setIsPublishing(true);
     setServerError(null);
     try {
-      await confirmPublish(previewData.id, token!);
+      await confirmPublish(previewData.id, previewToken, token!);
       setPublishedPost(true);
     } catch (error) {
       setServerError(getAuthMessageKey(error, "errors.request_failed"));
@@ -239,6 +240,7 @@ export function CreateDraftForm() {
       const draft = await createDraft(payload, token!);
       const preview = await generatePreview(draft.id, token!);
       setPreviewData(preview);
+      setPreviewToken(preview.preview_token);
     } catch (error) {
       setServerError(getAuthMessageKey(error, "errors.request_failed"));
     }

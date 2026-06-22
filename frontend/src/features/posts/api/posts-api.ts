@@ -46,7 +46,8 @@ export interface DraftPreviewResponse {
   category: PostCategory;
   title_public: string;
   description_public: string | null;
-  location_text: string | null;
+  location_public: string | null;
+  preview_token: string;
   event_time_start: string | null;
   event_time_end: string | null;
   status: string;
@@ -59,8 +60,7 @@ export interface PublishResponse {
   category: PostCategory;
   title_public: string;
   description_public: string | null;
-  location_text: string | null;
-  location_normalized: string | null;
+  location_public: string | null;
   event_time_start: string | null;
   event_time_end: string | null;
   status: string;
@@ -83,10 +83,10 @@ export function generatePreview(postId: string, authToken: string) {
   });
 }
 
-export function confirmPublish(postId: string, authToken: string) {
+export function confirmPublish(postId: string, previewToken: string, authToken: string) {
   return apiRequest<PublishResponse>(`/api/v1/posts/drafts/${postId}/publish`, {
     method: "POST",
     authToken,
-    body: JSON.stringify({ confirm: true }),
+    body: JSON.stringify({ confirm: true, preview_token: previewToken }),
   });
 }

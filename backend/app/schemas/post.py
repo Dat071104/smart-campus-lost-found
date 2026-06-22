@@ -61,7 +61,8 @@ class DraftPreviewResponse(BaseModel):
     category: PostCategory
     title_public: str
     description_public: str | None
-    location_text: str | None
+    location_public: str | None
+    preview_token: str
     event_time_start: datetime | None
     event_time_end: datetime | None
     status: str
@@ -71,6 +72,7 @@ class DraftPreviewResponse(BaseModel):
 
 class PublishRequest(BaseModel):
     confirm: bool = Field(..., description="Confirm preview has been reviewed")
+    preview_token: str | None = Field(default=None, min_length=1)
 
 
 class PublishResponse(BaseModel):
@@ -80,8 +82,7 @@ class PublishResponse(BaseModel):
     category: PostCategory
     title_public: str
     description_public: str | None
-    location_text: str | None
-    location_normalized: str | None
+    location_public: str | None
     event_time_start: datetime | None
     event_time_end: datetime | None
     status: str

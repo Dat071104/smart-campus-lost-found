@@ -125,8 +125,14 @@ def sanitize_text(text: str | None) -> str | None:
 
     return text
 
-def build_public_preview(post_type: str, category: str, description_private: str | None, location_text: str | None, locale: str = "vi") -> tuple[str, str | None]:
-    """Generates the public title and sanitized description for preview/publishing."""
+def build_public_preview(
+    post_type: str,
+    category: str,
+    description_private: str | None,
+    location_text: str | None,
+    locale: str = "vi",
+) -> tuple[str, str | None, str | None]:
+    """Generates the public title, description, and location for preview/publishing."""
     # Translate type and category for title
     if locale == "vi":
         type_lbl = "Thất lạc" if post_type == "lost" else "Nhặt được"
@@ -165,4 +171,4 @@ def build_public_preview(post_type: str, category: str, description_private: str
     else:
         title = f"[{type_lbl}] {cat_lbl}"
 
-    return title, sanitized_desc
+    return title, sanitized_desc, sanitized_loc

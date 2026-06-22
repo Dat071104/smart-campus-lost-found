@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+import hashlib
+import hmac
 from uuid import UUID
 
 import jwt
@@ -55,3 +57,38 @@ def decode_access_token(token: str) -> dict[str, str]:
         )
 
     return payload
+
+
+def hash_preview_state(*parts: str | None) -> str:
+    payload = "\x1f".join("" if part is None else part for part in parts)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def create_preview_token(
+    *,
+    post_id: UUID,
+    owner_user_id: UUID,
+    updated_at: datetime,
+    private_content_hash: str,
+    public_content_hash: str,
+) -> str:
+    settings = get_settings()
+    token_payload = "|".join(
+        [
+            str(post_id),
+            str(owner_user_id),
+            updated_at.isoformat(),
+            private_content_hash,
+            public_content_hash,
+        ]
+    )
+    signature = hmac.new(
+        settings.jwt_secret_key.encode("utf-8"),
+        token_payload.encode("utf-8"),
+        hashlib.sha256,
+    )
+    return signature.hexdigest()
+
+
+def verify_preview_token(expected_token: str, provided_token: str) -> bool:
+    return hmac.compare_digest(expected_token, provided_token)

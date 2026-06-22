@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps.auth import get_current_user
 from app.core.errors import ApiException
+from app.core.security import create_preview_token, hash_preview_state, verify_preview_token
 from app.db.session import get_db
 from app.models.enums import PostStatus
 from app.models.post import Post
@@ -51,6 +52,79 @@ def _post_to_draft_detail(post: Post) -> DraftDetailResponse:
         created_at=post.created_at,
         updated_at=post.updated_at,
     )
+
+
+def _get_request_locale(current_user: User) -> str:
+    if hasattr(current_user, "locale") and current_user.locale:
+        return current_user.locale.value
+    return "vi"
+
+
+def _build_preview_response(post: Post, locale: str) -> DraftPreviewResponse:
+    title_public, description_public, location_public = build_public_preview(
+        post_type=post.post_type.value,
+        category=post.category.value,
+        description_private=post.description_private,
+        location_text=post.location_text,
+        locale=locale,
+    )
+    private_content_hash = hash_preview_state(
+        post.post_type.value,
+        post.category.value,
+        post.description_private,
+        post.location_text,
+        post.event_time_start.isoformat() if post.event_time_start else None,
+        post.event_time_end.isoformat() if post.event_time_end else None,
+    )
+    public_content_hash = hash_preview_state(
+        title_public,
+        description_public,
+        location_public,
+    )
+    preview_token = create_preview_token(
+        post_id=post.id,
+        owner_user_id=post.owner_user_id,
+        updated_at=post.updated_at,
+        private_content_hash=private_content_hash,
+        public_content_hash=public_content_hash,
+    )
+    return DraftPreviewResponse(
+        id=post.id,
+        post_type=post.post_type,
+        category=post.category,
+        title_public=title_public,
+        description_public=description_public,
+        location_public=location_public,
+        preview_token=preview_token,
+        event_time_start=post.event_time_start,
+        event_time_end=post.event_time_end,
+        status=post.status.value,
+    )
+
+
+def _ensure_publishable_draft(post: Post | None, current_user: User) -> Post:
+    if post is None:
+        raise ApiException(
+            status_code=404,
+            error_code="post_not_found",
+            message_key="posts.errors.not_found",
+        )
+
+    if post.owner_user_id != current_user.id:
+        raise ApiException(
+            status_code=403,
+            error_code="forbidden",
+            message_key="posts.errors.forbidden",
+        )
+
+    if post.status != PostStatus.DRAFT:
+        raise ApiException(
+            status_code=400,
+            error_code="invalid_post_status",
+            message_key="posts.errors.invalid_post_status",
+        )
+
+    return post
 
 
 @router.post("/drafts", response_model=DraftDetailResponse, status_code=status.HTTP_201_CREATED)
@@ -122,49 +196,8 @@ def preview_draft(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> DraftPreviewResponse:
-    post = db.get(Post, post_id)
-
-    if post is None:
-        raise ApiException(
-            status_code=404,
-            error_code="post_not_found",
-            message_key="posts.errors.not_found",
-        )
-
-    if post.owner_user_id != current_user.id:
-        raise ApiException(
-            status_code=403,
-            error_code="forbidden",
-            message_key="posts.errors.forbidden",
-        )
-
-    if post.status != PostStatus.DRAFT:
-        raise ApiException(
-            status_code=400,
-            error_code="post_not_draft",
-            message_key="posts.errors.not_draft",
-        )
-
-    # Generate public title and description on the fly
-    title_public, description_public = build_public_preview(
-        post_type=post.post_type.value,
-        category=post.category.value,
-        description_private=post.description_private,
-        location_text=post.location_text,
-        locale=current_user.locale.value if hasattr(current_user, "locale") and current_user.locale else "vi"
-    )
-
-    return DraftPreviewResponse(
-        id=post.id,
-        post_type=post.post_type,
-        category=post.category,
-        title_public=title_public,
-        description_public=description_public,
-        location_text=post.location_text,
-        event_time_start=post.event_time_start,
-        event_time_end=post.event_time_end,
-        status=post.status.value,
-    )
+    post = _ensure_publishable_draft(db.get(Post, post_id), current_user)
+    return _build_preview_response(post, _get_request_locale(current_user))
 
 
 @router.post("/drafts/{post_id}/publish", response_model=PublishResponse)
@@ -174,28 +207,7 @@ def publish_draft(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> PublishResponse:
-    post = db.get(Post, post_id)
-
-    if post is None:
-        raise ApiException(
-            status_code=404,
-            error_code="post_not_found",
-            message_key="posts.errors.not_found",
-        )
-
-    if post.owner_user_id != current_user.id:
-        raise ApiException(
-            status_code=403,
-            error_code="forbidden",
-            message_key="posts.errors.forbidden",
-        )
-
-    if post.status != PostStatus.DRAFT:
-        raise ApiException(
-            status_code=400,
-            error_code="post_not_draft",
-            message_key="posts.errors.not_draft",
-        )
+    post = _ensure_publishable_draft(db.get(Post, post_id), current_user)
 
     if not payload.confirm:
         raise ApiException(
@@ -204,13 +216,28 @@ def publish_draft(
             message_key="posts.errors.not_confirmed",
         )
 
-    # Re-run sanitizer server-side
-    title_public, description_public = build_public_preview(
+    if not payload.preview_token:
+        raise ApiException(
+            status_code=400,
+            error_code="preview_required",
+            message_key="posts.errors.preview_required",
+        )
+
+    preview_response = _build_preview_response(post, _get_request_locale(current_user))
+    if not verify_preview_token(preview_response.preview_token, payload.preview_token):
+        raise ApiException(
+            status_code=400,
+            error_code="invalid_preview_token",
+            message_key="posts.errors.invalid_preview_token",
+        )
+
+    # Re-run sanitizer server-side using current draft state, not client input.
+    title_public, description_public, location_public = build_public_preview(
         post_type=post.post_type.value,
         category=post.category.value,
         description_private=post.description_private,
         location_text=post.location_text,
-        locale=current_user.locale.value if hasattr(current_user, "locale") and current_user.locale else "vi"
+        locale=_get_request_locale(current_user),
     )
 
     # Save to DB and change status to active
@@ -229,8 +256,7 @@ def publish_draft(
         category=post.category,
         title_public=post.title_public,
         description_public=post.description_public,
-        location_text=post.location_text,
-        location_normalized=post.location_normalized,
+        location_public=location_public,
         event_time_start=post.event_time_start,
         event_time_end=post.event_time_end,
         status=post.status.value,
