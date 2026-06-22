@@ -223,6 +223,8 @@ __marimo__/
 .streamlit/secrets.toml
 
 !/.env.example
+!/backend/.env.example
+!/frontend/.env.example
 node_modules/
 uploads/
 storage/

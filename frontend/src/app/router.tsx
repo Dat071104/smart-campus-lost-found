@@ -2,10 +2,13 @@ import { createBrowserRouter, Navigate } from "react-router-dom";
 
 import { LayoutShell } from "./layout-shell";
 import { CreatePostPage } from "../routes/create-post-page";
+import { AdminPage } from "../routes/admin-page";
 import { FeedPage } from "../routes/feed-page";
+import { LoginPage } from "../routes/login-page";
 import { MyPostsPage } from "../routes/my-posts-page";
 import { NotificationsPage } from "../routes/notifications-page";
 import { ProfilePage } from "../routes/profile-page";
+import { RegisterPage } from "../routes/register-page";
 
 export const router = createBrowserRouter([
   {
@@ -35,6 +38,18 @@ export const router = createBrowserRouter([
       {
         path: "profile",
         element: <ProfilePage />
+      },
+      {
+        path: "login",
+        element: <LoginPage />
+      },
+      {
+        path: "register",
+        element: <RegisterPage />
+      },
+      {
+        path: "admin",
+        element: <AdminPage />
       }
     ]
   }

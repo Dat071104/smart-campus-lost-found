@@ -8,7 +8,7 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base_class import Base
-from app.models.enums import PostCategory, PostStatus, PostType
+from app.models.enums import PostCategory, PostStatus, PostType, enum_values
 from app.models.mixins import TimestampMixin, UUIDPrimaryKeyMixin
 
 
@@ -22,11 +22,23 @@ class Post(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         index=True,
     )
     post_type: Mapped[PostType] = mapped_column(
-        Enum(PostType, name="post_type_enum", native_enum=False, create_constraint=True),
+        Enum(
+            PostType,
+            name="post_type_enum",
+            native_enum=False,
+            create_constraint=True,
+            values_callable=enum_values,
+        ),
         nullable=False,
     )
     category: Mapped[PostCategory] = mapped_column(
-        Enum(PostCategory, name="post_category_enum", native_enum=False, create_constraint=True),
+        Enum(
+            PostCategory,
+            name="post_category_enum",
+            native_enum=False,
+            create_constraint=True,
+            values_callable=enum_values,
+        ),
         nullable=False,
     )
     title_public: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -38,7 +50,13 @@ class Post(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     event_time_start: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     event_time_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     status: Mapped[PostStatus] = mapped_column(
-        Enum(PostStatus, name="post_status_enum", native_enum=False, create_constraint=True),
+        Enum(
+            PostStatus,
+            name="post_status_enum",
+            native_enum=False,
+            create_constraint=True,
+            values_callable=enum_values,
+        ),
         nullable=False,
         default=PostStatus.DRAFT,
         index=True,

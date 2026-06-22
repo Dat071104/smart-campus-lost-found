@@ -1,8 +1,8 @@
 {
   "shell": {
-    "badge": "Phase 01 foundation",
+    "badge": "Phase 02 auth",
     "title": "Campus Lost & Found",
-    "subtitle": "Minimal shell for repo, database, and i18n setup"
+    "subtitle": "Auth, role, and locale foundation on top of the base shell"
   },
   "language": {
     "label": "Language",
@@ -14,7 +14,45 @@
     "createPost": "Create",
     "myPosts": "My posts",
     "notifications": "Alerts",
-    "profile": "Profile"
+    "profile": "Profile",
+    "admin": "Admin"
+  },
+  "auth": {
+    "form": {
+      "emailLabel": "Campus email",
+      "emailPlaceholder": "student@example.edu",
+      "passwordLabel": "Password",
+      "passwordPlaceholder": "At least 8 characters",
+      "localeLabel": "Preferred language",
+      "validation": {
+        "emailRequired": "Email is required",
+        "emailInvalid": "Enter a valid email",
+        "passwordRequired": "Password is required",
+        "passwordMin": "Password must be at least 8 characters"
+      }
+    },
+    "login": {
+      "title": "Login",
+      "description": "Use your email and password to restore your session and locale.",
+      "submit": "Login",
+      "switchPrompt": "Need an account?",
+      "switchLink": "Register"
+    },
+    "register": {
+      "title": "Register",
+      "description": "Create a simple MVP account with role and locale defaults.",
+      "submit": "Register",
+      "switchPrompt": "Already have an account?",
+      "switchLink": "Login"
+    },
+    "errors": {
+      "authentication_required": "Sign in to continue.",
+      "invalid_credentials": "Email or password is not correct.",
+      "email_already_exists": "This email is already in use.",
+      "invalid_token": "Your session is no longer valid.",
+      "forbidden": "You do not have access to this area.",
+      "request_failed": "The request could not be completed."
+    }
   },
   "health": {
     "title": "Backend status",
@@ -39,21 +77,26 @@
     "description": "In-app notifications stay as a routed placeholder for now."
   },
   "profile": {
-    "title": "Login placeholder",
-    "description": "Authentication wiring is intentionally not implemented in Phase 01.",
-    "login": {
-      "placeholder": "The form below captures placeholder input only and does not create a real session.",
-      "capturedEmail": "Placeholder email captured: {{email}}",
-      "form": {
-        "emailLabel": "Campus email",
-        "emailPlaceholder": "student@example.edu",
-        "submit": "Store placeholder",
-        "validation": {
-          "emailRequired": "Email is required",
-          "emailInvalid": "Enter a valid email"
-        }
-      }
+    "title": "Profile",
+    "description": "Review your session, role, and locale state.",
+    "guest": "You are browsing without an authenticated session.",
+    "logout": "Logout",
+    "account": {
+      "email": "Email",
+      "role": "Role",
+      "locale": "Locale"
+    },
+    "roles": {
+      "user": "User",
+      "admin": "Admin"
     }
+  },
+  "admin": {
+    "title": "Admin access",
+    "description": "This route only proves backend role protection for Phase 02.",
+    "loading": "Checking admin access.",
+    "ready": "Admin backend access is available.",
+    "locked": "Admin backend access is not available for this session."
   },
   "common": {
     "cardLabel": "Foundation"

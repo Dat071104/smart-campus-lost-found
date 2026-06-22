@@ -1,11 +1,12 @@
 import { useTranslation } from "react-i18next";
 
-import { setLocale } from "../i18n";
+import { useAuth } from "../features/auth/auth-context";
 
 const locales = ["vi", "en"] as const;
 
 export function LanguageSwitcher() {
   const { i18n, t } = useTranslation();
+  const auth = useAuth();
 
   return (
     <div className="flex items-center gap-2 rounded-full border border-line bg-surface px-2 py-1">
@@ -18,7 +19,7 @@ export function LanguageSwitcher() {
             <button
               key={locale}
               type="button"
-              onClick={() => void setLocale(locale)}
+              onClick={() => void auth.changeLocale(locale)}
               className={[
                 "rounded-full px-3 py-1 text-xs font-semibold uppercase transition",
                 isActive ? "bg-accent text-white" : "bg-transparent text-slate-600"

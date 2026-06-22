@@ -7,7 +7,7 @@ from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base_class import Base
-from app.models.enums import ReportReason, ReportStatus
+from app.models.enums import ReportReason, ReportStatus, enum_values
 from app.models.mixins import TimestampMixin, UUIDPrimaryKeyMixin
 
 
@@ -27,11 +27,23 @@ class Report(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         index=True,
     )
     reason_key: Mapped[ReportReason] = mapped_column(
-        Enum(ReportReason, name="report_reason_enum", native_enum=False, create_constraint=True),
+        Enum(
+            ReportReason,
+            name="report_reason_enum",
+            native_enum=False,
+            create_constraint=True,
+            values_callable=enum_values,
+        ),
         nullable=False,
     )
     status: Mapped[ReportStatus] = mapped_column(
-        Enum(ReportStatus, name="report_status_enum", native_enum=False, create_constraint=True),
+        Enum(
+            ReportStatus,
+            name="report_status_enum",
+            native_enum=False,
+            create_constraint=True,
+            values_callable=enum_values,
+        ),
         nullable=False,
         default=ReportStatus.OPEN,
     )

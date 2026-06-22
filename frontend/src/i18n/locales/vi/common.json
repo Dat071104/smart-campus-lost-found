@@ -1,8 +1,8 @@
 {
   "shell": {
-    "badge": "Nen tang Phase 01",
+    "badge": "Auth Phase 02",
     "title": "Campus Lost & Found",
-    "subtitle": "Khung toi gian cho repo, co so du lieu, va i18n"
+    "subtitle": "Nen tang auth, role, va locale tren shell co san"
   },
   "language": {
     "label": "Ngon ngu",
@@ -14,7 +14,45 @@
     "createPost": "Tao bai",
     "myPosts": "Bai cua toi",
     "notifications": "Thong bao",
-    "profile": "Tai khoan"
+    "profile": "Tai khoan",
+    "admin": "Admin"
+  },
+  "auth": {
+    "form": {
+      "emailLabel": "Email truong",
+      "emailPlaceholder": "student@example.edu",
+      "passwordLabel": "Mat khau",
+      "passwordPlaceholder": "Toi thieu 8 ky tu",
+      "localeLabel": "Ngon ngu uu tien",
+      "validation": {
+        "emailRequired": "Can nhap email",
+        "emailInvalid": "Email khong hop le",
+        "passwordRequired": "Can nhap mat khau",
+        "passwordMin": "Mat khau phai co it nhat 8 ky tu"
+      }
+    },
+    "login": {
+      "title": "Dang nhap",
+      "description": "Dung email va mat khau de khoi phuc phien dang nhap va locale.",
+      "submit": "Dang nhap",
+      "switchPrompt": "Chua co tai khoan?",
+      "switchLink": "Dang ky"
+    },
+    "register": {
+      "title": "Dang ky",
+      "description": "Tao tai khoan MVP toi gian voi role va locale mac dinh.",
+      "submit": "Dang ky",
+      "switchPrompt": "Da co tai khoan?",
+      "switchLink": "Dang nhap"
+    },
+    "errors": {
+      "authentication_required": "Can dang nhap de tiep tuc.",
+      "invalid_credentials": "Email hoac mat khau khong dung.",
+      "email_already_exists": "Email nay da duoc su dung.",
+      "invalid_token": "Phien dang nhap khong con hop le.",
+      "forbidden": "Ban khong co quyen vao khu vuc nay.",
+      "request_failed": "Khong the hoan tat yeu cau."
+    }
   },
   "health": {
     "title": "Trang thai backend",
@@ -39,21 +77,26 @@
     "description": "Thong bao trong ung dung hien chi duoc dat san route."
   },
   "profile": {
-    "title": "Cho cho dang nhap",
-    "description": "Xac thuc that duoc chu dong de lai ngoai Phase 01.",
-    "login": {
-      "placeholder": "Form ben duoi chi luu du lieu minh hoa va khong tao phien dang nhap that.",
-      "capturedEmail": "Da luu email minh hoa: {{email}}",
-      "form": {
-        "emailLabel": "Email truong",
-        "emailPlaceholder": "student@example.edu",
-        "submit": "Luu minh hoa",
-        "validation": {
-          "emailRequired": "Can nhap email",
-          "emailInvalid": "Email khong hop le"
-        }
-      }
+    "title": "Tai khoan",
+    "description": "Xem trang thai phien dang nhap, role, va locale hien tai.",
+    "guest": "Ban dang xem shell ma chua co phien dang nhap.",
+    "logout": "Dang xuat",
+    "account": {
+      "email": "Email",
+      "role": "Vai tro",
+      "locale": "Ngon ngu"
+    },
+    "roles": {
+      "user": "Nguoi dung",
+      "admin": "Admin"
     }
+  },
+  "admin": {
+    "title": "Truy cap admin",
+    "description": "Route nay chi dung de chung minh backend role guard o Phase 02.",
+    "loading": "Dang kiem tra quyen admin.",
+    "ready": "Da xac nhan truy cap backend cho admin.",
+    "locked": "Phien hien tai khong co truy cap backend admin."
   },
   "common": {
     "cardLabel": "Nen tang"

@@ -1,9 +1,12 @@
 from enum import Enum
 
 
+def enum_values(enum_class: type[Enum]) -> list[str]:
+    return [member.value for member in enum_class]
+
+
 class UserRole(str, Enum):
-    STUDENT = "student"
-    STAFF = "staff"
+    USER = "user"
     ADMIN = "admin"
 
 
