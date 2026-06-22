@@ -226,3 +226,13 @@ __marimo__/
 node_modules/
 uploads/
 storage/
+frontend/dist/
+frontend/.vite/
+frontend/*.tsbuildinfo
+frontend/vite.config.js
+frontend/vite.config.d.ts
+frontend/tailwind.config.js
+frontend/tailwind.config.d.ts
+backend/.pytest_cache/
+backend/.ruff_cache/
+backend/.mypy_cache/

@@ -1,0 +1,61 @@
+{
+  "shell": {
+    "badge": "Phase 01 foundation",
+    "title": "Campus Lost & Found",
+    "subtitle": "Minimal shell for repo, database, and i18n setup"
+  },
+  "language": {
+    "label": "Language",
+    "vi": "VI",
+    "en": "EN"
+  },
+  "nav": {
+    "feed": "Feed",
+    "createPost": "Create",
+    "myPosts": "My posts",
+    "notifications": "Alerts",
+    "profile": "Profile"
+  },
+  "health": {
+    "title": "Backend status",
+    "loading": "Checking API health",
+    "online": "Connected to {{service}}",
+    "offline": "Backend is not reachable yet"
+  },
+  "feed": {
+    "title": "Public feed placeholder",
+    "description": "Phase 01 keeps the shell ready for post listing in later phases."
+  },
+  "createPost": {
+    "title": "Create post placeholder",
+    "description": "Draft flow is intentionally deferred beyond foundation setup."
+  },
+  "myPosts": {
+    "title": "My posts placeholder",
+    "description": "Personal post management will open in a later phase."
+  },
+  "notifications": {
+    "title": "Notifications placeholder",
+    "description": "In-app notifications stay as a routed placeholder for now."
+  },
+  "profile": {
+    "title": "Login placeholder",
+    "description": "Authentication wiring is intentionally not implemented in Phase 01.",
+    "login": {
+      "placeholder": "The form below captures placeholder input only and does not create a real session.",
+      "capturedEmail": "Placeholder email captured: {{email}}",
+      "form": {
+        "emailLabel": "Campus email",
+        "emailPlaceholder": "student@example.edu",
+        "submit": "Store placeholder",
+        "validation": {
+          "emailRequired": "Email is required",
+          "emailInvalid": "Enter a valid email"
+        }
+      }
+    }
+  },
+  "common": {
+    "cardLabel": "Foundation"
+  }
+}

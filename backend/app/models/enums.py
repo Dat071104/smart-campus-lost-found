@@ -1,0 +1,61 @@
+from enum import Enum
+
+
+class UserRole(str, Enum):
+    STUDENT = "student"
+    STAFF = "staff"
+    ADMIN = "admin"
+
+
+class Locale(str, Enum):
+    VI = "vi"
+    EN = "en"
+
+
+class PostType(str, Enum):
+    LOST = "lost"
+    FOUND = "found"
+
+
+class PostCategory(str, Enum):
+    DOCUMENT = "document"
+    ELECTRONICS = "electronics"
+    PERSONAL_ITEM = "personal_item"
+    ACCESSORY = "accessory"
+    OTHER = "other"
+
+
+class PostStatus(str, Enum):
+    DRAFT = "draft"
+    ACTIVE = "active"
+    HIDDEN = "hidden"
+    RESOLVED = "resolved"
+    ARCHIVED = "archived"
+
+
+class ReportReason(str, Enum):
+    SPAM = "spam"
+    ABUSIVE = "abusive"
+    PRIVACY = "privacy"
+    DUPLICATE = "duplicate"
+    OTHER = "other"
+
+
+class ReportStatus(str, Enum):
+    OPEN = "open"
+    REVIEWED = "reviewed"
+    DISMISSED = "dismissed"
+    ACTIONED = "actioned"
+
+
+class BackgroundJobType(str, Enum):
+    SANITIZE_PREVIEW = "sanitize_preview"
+    EXPIRY_CHECK = "expiry_check"
+    MAINTENANCE = "maintenance"
+
+
+class BackgroundJobStatus(str, Enum):
+    PENDING = "pending"
+    PROCESSING = "processing"
+    COMPLETED = "completed"
+    FAILED = "failed"

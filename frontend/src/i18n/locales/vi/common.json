@@ -1,0 +1,61 @@
+{
+  "shell": {
+    "badge": "Nen tang Phase 01",
+    "title": "Campus Lost & Found",
+    "subtitle": "Khung toi gian cho repo, co so du lieu, va i18n"
+  },
+  "language": {
+    "label": "Ngon ngu",
+    "vi": "VI",
+    "en": "EN"
+  },
+  "nav": {
+    "feed": "Bang tin",
+    "createPost": "Tao bai",
+    "myPosts": "Bai cua toi",
+    "notifications": "Thong bao",
+    "profile": "Tai khoan"
+  },
+  "health": {
+    "title": "Trang thai backend",
+    "loading": "Dang kiem tra suc khoe API",
+    "online": "Da ket noi toi {{service}}",
+    "offline": "Backend chua san sang ket noi"
+  },
+  "feed": {
+    "title": "Cho cho bang tin cong khai",
+    "description": "Phase 01 chi giu shell san sang cho danh sach bai dang o cac phase sau."
+  },
+  "createPost": {
+    "title": "Cho cho tao bai dang",
+    "description": "Luong tao draft duoc de lai sau phan foundation."
+  },
+  "myPosts": {
+    "title": "Cho cho bai cua toi",
+    "description": "Quan ly bai dang ca nhan se mo o phase sau."
+  },
+  "notifications": {
+    "title": "Cho cho thong bao",
+    "description": "Thong bao trong ung dung hien chi duoc dat san route."
+  },
+  "profile": {
+    "title": "Cho cho dang nhap",
+    "description": "Xac thuc that duoc chu dong de lai ngoai Phase 01.",
+    "login": {
+      "placeholder": "Form ben duoi chi luu du lieu minh hoa va khong tao phien dang nhap that.",
+      "capturedEmail": "Da luu email minh hoa: {{email}}",
+      "form": {
+        "emailLabel": "Email truong",
+        "emailPlaceholder": "student@example.edu",
+        "submit": "Luu minh hoa",
+        "validation": {
+          "emailRequired": "Can nhap email",
+          "emailInvalid": "Email khong hop le"
+        }
+      }
+    }
+  },
+  "common": {
+    "cardLabel": "Nen tang"
+  }
+}
