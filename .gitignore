@@ -149,6 +149,11 @@ activemq-data/
 
 # Environments
 .env
+.env.*
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
 .envrc
 .venv
 env/
@@ -216,3 +221,8 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+!/.env.example
+node_modules/
+uploads/
+storage/
