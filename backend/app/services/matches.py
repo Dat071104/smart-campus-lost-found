@@ -18,6 +18,26 @@ from app.models.user import User
 
 class MatchService:
     @staticmethod
+    def _build_match_started_audit_log(
+        actor_user_id: UUID,
+        match_id: UUID,
+        lost_post_id: UUID,
+        found_post_id: UUID,
+        candidate_id: UUID,
+    ) -> AuditLog:
+        return AuditLog(
+            actor_user_id=actor_user_id,
+            action="start_matching",
+            entity_type="match",
+            entity_id=match_id,
+            metadata_json={
+                "lost_post_id": str(lost_post_id),
+                "found_post_id": str(found_post_id),
+                "candidate_id": str(candidate_id),
+            },
+        )
+
+    @staticmethod
     def start_match(db: Session, candidate_id: UUID, current_user: User) -> Match:
         candidate = db.get(MatchCandidate, candidate_id)
         if not candidate:
@@ -159,16 +179,12 @@ class MatchService:
             db.add(notification)
 
             # Create audit log record
-            audit = AuditLog(
+            audit = MatchService._build_match_started_audit_log(
                 actor_user_id=current_user.id,
-                action="start_matching",
-                entity_type="match",
-                entity_id=match.id,
-                metadata_json={
-                    "lost_post_id": str(lost_post_id),
-                    "found_post_id": str(found_post_id),
-                    "candidate_id": str(candidate.id)
-                }
+                match_id=match.id,
+                lost_post_id=lost_post_id,
+                found_post_id=found_post_id,
+                candidate_id=candidate.id,
             )
             db.add(audit)
 
@@ -179,9 +195,9 @@ class MatchService:
             db.refresh(match)
             return match
 
-        except Exception as e:
+        except Exception:
             db.rollback()
-            raise e
+            raise
 
     @staticmethod
     def send_text_message(
@@ -266,6 +282,6 @@ class MatchService:
             db.refresh(msg)
             return msg
 
-        except Exception as e:
+        except Exception:
             db.rollback()
-            raise e
+            raise

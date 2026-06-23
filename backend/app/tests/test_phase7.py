@@ -14,6 +14,8 @@ from app.models.message import Message
 from app.models.notification import Notification
 from app.models.audit_log import AuditLog
 from app.models.match_candidate import MatchCandidate
+from app.models.user import User
+from app.services.matches import MatchService
 
 
 RAW_NAME = "Nguyễn Văn An"
@@ -175,6 +177,117 @@ class TestPhase7Endpoints:
         res2 = client.post(f"/api/v1/match-candidates/{candidate_id}/start", headers=owner_headers)
         assert res2.status_code == 400
         assert res2.json()["error_code"] == "duplicate_active_match"
+
+    def test_start_matching_rolls_back_on_mid_transaction_failure(
+        self,
+        client,
+        auth_headers,
+        get_or_create_second_user_headers,
+        db_session,
+        monkeypatch,
+    ):
+        owner_headers = auth_headers
+        second_headers = get_or_create_second_user_headers()
+
+        src_id = self._create_and_publish_post(client, owner_headers, post_type="lost", category="wallet")
+        cand_id = self._create_and_publish_post(client, second_headers, post_type="found", category="wallet")
+
+        run_res = client.post(f"/api/v1/posts/{src_id}/match-candidates/run", headers=owner_headers)
+        assert run_res.status_code == 200
+
+        cand_res = client.get(f"/api/v1/posts/{src_id}/match-candidates", headers=owner_headers)
+        candidate_id = UUID(cand_res.json()[0]["id"])
+
+        source_post = db_session.get(Post, UUID(src_id))
+        current_user = db_session.get(User, source_post.owner_user_id)
+
+        def forced_audit_failure(*args, **kwargs):
+            raise RuntimeError("forced audit failure")
+
+        monkeypatch.setattr(
+            MatchService,
+            "_build_match_started_audit_log",
+            staticmethod(forced_audit_failure),
+        )
+
+        with pytest.raises(RuntimeError, match="forced audit failure"):
+            MatchService.start_match(db_session, candidate_id, current_user)
+
+        db_session.expire_all()
+
+        pair_matches = (
+            db_session.query(Match)
+            .filter(
+                Match.lost_post_id == UUID(src_id),
+                Match.found_post_id == UUID(cand_id),
+            )
+            .all()
+        )
+        assert pair_matches == []
+        assert db_session.query(Conversation).count() == 0
+        assert db_session.query(Message).count() == 0
+        assert db_session.query(Notification).count() == 0
+        assert (
+            db_session.query(AuditLog)
+            .filter(
+                AuditLog.entity_type == "match",
+                AuditLog.action == "start_matching",
+            )
+            .count()
+            == 0
+        )
+
+        refreshed_candidate = db_session.get(MatchCandidate, candidate_id)
+        assert refreshed_candidate.user_action is None
+
+    def test_historical_non_active_match_does_not_block_new_active_match(
+        self,
+        client,
+        auth_headers,
+        get_or_create_second_user_headers,
+        db_session,
+    ):
+        owner_headers = auth_headers
+        second_headers = get_or_create_second_user_headers()
+
+        src_id = self._create_and_publish_post(client, owner_headers, post_type="lost", category="wallet")
+        cand_id = self._create_and_publish_post(client, second_headers, post_type="found", category="wallet")
+
+        run_res = client.post(f"/api/v1/posts/{src_id}/match-candidates/run", headers=owner_headers)
+        assert run_res.status_code == 200
+
+        cand_res = client.get(f"/api/v1/posts/{src_id}/match-candidates", headers=owner_headers)
+        candidate_id = cand_res.json()[0]["id"]
+
+        first_res = client.post(f"/api/v1/match-candidates/{candidate_id}/start", headers=owner_headers)
+        assert first_res.status_code == 200
+        first_match_id = UUID(first_res.json()["match_id"])
+
+        first_match = db_session.get(Match, first_match_id)
+        first_match.status = "cancelled"
+        first_match.resolved_at = datetime.now(timezone.utc)
+        db_session.add(first_match)
+        db_session.commit()
+
+        second_res = client.post(f"/api/v1/match-candidates/{candidate_id}/start", headers=owner_headers)
+        assert second_res.status_code == 200
+        second_match_id = UUID(second_res.json()["match_id"])
+        assert second_match_id != first_match_id
+
+        db_session.expire_all()
+        pair_matches = (
+            db_session.query(Match)
+            .filter(
+                Match.lost_post_id == UUID(src_id),
+                Match.found_post_id == UUID(cand_id),
+            )
+            .order_by(Match.created_at.asc())
+            .all()
+        )
+        assert len(pair_matches) == 2
+        assert pair_matches[0].status == "cancelled"
+        assert pair_matches[1].status == "active"
+        assert sum(1 for match in pair_matches if match.status == "active") == 1
 
     def test_start_matching_invalid_candidate_rejected(
         self,

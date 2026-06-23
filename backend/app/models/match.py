@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID as UUIDValue
 
-from sqlalchemy import String, ForeignKey, UniqueConstraint, DateTime
+from sqlalchemy import DateTime, ForeignKey, Index, String, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -15,7 +15,14 @@ class Match(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "matches"
 
     __table_args__ = (
-        UniqueConstraint("lost_post_id", "found_post_id", name="uq_lost_found_match"),
+        Index(
+            "uq_active_lost_found_match",
+            "lost_post_id",
+            "found_post_id",
+            unique=True,
+            postgresql_where=text("status = 'active'"),
+            sqlite_where=text("status = 'active'"),
+        ),
     )
 
     lost_post_id: Mapped[UUIDValue] = mapped_column(
