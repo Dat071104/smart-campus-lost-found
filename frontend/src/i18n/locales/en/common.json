@@ -11,9 +11,10 @@
   },
   "nav": {
     "feed": "Feed",
-    "createPost": "Create",
+    "createPost": "Post",
     "myPosts": "My posts",
-    "notifications": "Alerts",
+    "chat": "Chat",
+    "notifications": "Notifications",
     "profile": "Profile",
     "admin": "Admin"
   },
@@ -194,8 +195,36 @@
     }
   },
   "notifications": {
-    "title": "Notifications placeholder",
-    "description": "In-app notifications stay as a routed placeholder for now."
+    "title": "Notifications",
+    "description": "Manage your in-app notifications.",
+    "unreadBadge": "Unread notifications",
+    "noNotifications": "No notifications.",
+    "markAllRead": "Mark all as read",
+    "errors": {
+      "not_found": "Notification not found."
+    },
+    "match_started": {
+      "title": "Connection Started",
+      "message": "A new connection has been created for your post."
+    },
+    "new_message": {
+      "title": "New Message",
+      "message": "You received a new message from your connection partner."
+    }
+  },
+  "chat": {
+    "title": "Verification Chat",
+    "subtitle": "Only you and the other party can view this conversation.",
+    "placeholder": "Type a message...",
+    "send": "Send",
+    "empty": "No conversations yet.",
+    "noMessages": "No messages yet.",
+    "securesSystemMessage": "Conversation started from verified match. Do not share full government ID or Student ID.",
+    "errors": {
+      "conversation_not_found": "Conversation not found.",
+      "empty_message": "Message body cannot be empty.",
+      "message_too_long": "Message is too long (max 2000 characters)."
+    }
   },
   "profile": {
     "title": "Profile",

@@ -10,11 +10,12 @@
     "en": "EN"
   },
   "nav": {
-    "feed": "Bang tin",
-    "createPost": "Tao bai",
-    "myPosts": "Bai cua toi",
-    "notifications": "Thong bao",
-    "profile": "Tai khoan",
+    "feed": "Bảng tin",
+    "createPost": "Đăng bài",
+    "myPosts": "Bài viết của tôi",
+    "chat": "Chat",
+    "notifications": "Thông báo",
+    "profile": "Tài khoản",
     "admin": "Admin"
   },
   "auth": {
@@ -194,8 +195,36 @@
     }
   },
   "notifications": {
-    "title": "Cho cho thong bao",
-    "description": "Thong bao trong ung dung hien chi duoc dat san route."
+    "title": "Thông báo",
+    "description": "Quản lý các thông báo trong ứng dụng của bạn.",
+    "unreadBadge": "Thông báo chưa đọc",
+    "noNotifications": "Không có thông báo nào.",
+    "markAllRead": "Đánh dấu tất cả đã đọc",
+    "errors": {
+      "not_found": "Không tìm thấy thông báo."
+    },
+    "match_started": {
+      "title": "Bắt đầu kết nối",
+      "message": "Một kết nối mới đã được tạo với bài đăng của bạn."
+    },
+    "new_message": {
+      "title": "Tin nhắn mới",
+      "message": "Bạn có tin nhắn mới từ đối tác kết nối."
+    }
+  },
+  "chat": {
+    "title": "Trò chuyện xác minh",
+    "subtitle": "Chỉ bạn và người kia xem được cuộc trò chuyện này.",
+    "placeholder": "Nhập tin nhắn...",
+    "send": "Gửi",
+    "empty": "Chưa có cuộc trò chuyện nào.",
+    "noMessages": "Chưa có tin nhắn nào.",
+    "securesSystemMessage": "Cuộc trò chuyện được tạo từ đề xuất đã xác thực. Không chia sẻ CCCD hay MSSV đầy đủ qua chat.",
+    "errors": {
+      "conversation_not_found": "Không tìm thấy cuộc hội thoại.",
+      "empty_message": "Nội dung tin nhắn không được để trống.",
+      "message_too_long": "Tin nhắn quá dài (tối đa 2000 ký tự)."
+    }
   },
   "profile": {
     "title": "Tai khoan",

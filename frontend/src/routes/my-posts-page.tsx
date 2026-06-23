@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Navigate } from "react-router-dom";
+import { Navigate, useNavigate } from "react-router-dom";
 
 import { useAuth } from "../features/auth/auth-context";
-import { fetchMyPosts, resolvePost, fetchMatchCandidates, runMatchCandidates } from "../features/posts/api/posts-api";
+import { fetchMyPosts, resolvePost, fetchMatchCandidates, runMatchCandidates, startMatching } from "../features/posts/api/posts-api";
 
 export function MyPostsPage() {
   const { t } = useTranslation();
@@ -152,6 +152,7 @@ export function MyPostsPage() {
 function MatchCandidatesSection({ postId, token }: { postId: string; token: string }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const [isExpanded, setIsExpanded] = useState(false);
 
   const { data: candidates, isLoading } = useQuery({
@@ -165,6 +166,17 @@ function MatchCandidatesSection({ postId, token }: { postId: string; token: stri
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["match-candidates", postId] });
       alert(t("matching.running") + ` (${data.count} candidates)`);
+    },
+    onError: () => {
+      alert(t("auth.errors.request_failed"));
+    },
+  });
+
+  const startMutation = useMutation({
+    mutationFn: (candidateId: string) => startMatching(candidateId, token),
+    onSuccess: (data) => {
+      alert(t("myPosts.resolveSuccess"));
+      navigate(`/chat/${data.conversation_id}`);
     },
     onError: () => {
       alert(t("auth.errors.request_failed"));
@@ -253,13 +265,22 @@ function MatchCandidatesSection({ postId, token }: { postId: string; token: stri
                 </div>
 
                 <div className="flex justify-end pt-1">
-                  <button
-                    disabled
-                    title={t("matching.nextPhaseHelp")}
-                    className="rounded bg-slate-100 border border-slate-200 px-2 py-0.5 text-4xs font-semibold text-slate-400 cursor-not-allowed opacity-60"
-                  >
-                    {t("matching.startMatching")}
-                  </button>
+                  {c.user_action === "started" ? (
+                    <button
+                      onClick={() => navigate("/chat")}
+                      className="rounded bg-accent/10 border border-accent/20 px-2 py-1 text-4xs font-semibold text-accent hover:bg-accent/20 transition"
+                    >
+                      {t("nav.chat")}
+                    </button>
+                  ) : (
+                    <button
+                      onClick={() => startMutation.mutate(c.id)}
+                      disabled={startMutation.isPending}
+                      className="rounded bg-accent border border-accent px-2 py-1 text-4xs font-semibold text-white hover:bg-accent/90 disabled:opacity-50 transition"
+                    >
+                      {startMutation.isPending ? t("matching.running") : t("matching.startMatching")}
+                    </button>
+                  )}
                 </div>
               </div>
             ))}

@@ -104,6 +104,7 @@ export interface PublicPostsParams {
 
 export interface PublicPostItem {
   id: string;
+  owner_user_id: string;
   post_type: PostType;
   category: PostCategory;
   title_public: string;
@@ -213,6 +214,121 @@ export function runMatchCandidates(postId: string, authToken: string) {
 export function fetchMatchCandidates(postId: string, authToken: string) {
   return apiRequest<MatchCandidateResponse[]>(`/api/v1/posts/${postId}/match-candidates`, {
     method: "GET",
+    authToken,
+  });
+}
+
+export interface MatchStartResponse {
+  match_id: string;
+  conversation_id: string;
+  status: string;
+}
+
+export interface MessageResponse {
+  id: string;
+  conversation_id: string;
+  sender_user_id: string | null;
+  message_type: string;
+  body: string;
+  created_at: string;
+}
+
+export interface ConversationShortResponse {
+  id: string;
+  match_id: string;
+  status: string;
+  created_at: string;
+  updated_at: string;
+  lost_post: PublicPostItem;
+  found_post: PublicPostItem;
+  last_message: MessageResponse | null;
+}
+
+export interface ConversationDetailResponse {
+  id: string;
+  match_id: string;
+  status: string;
+  created_at: string;
+  updated_at: string;
+  lost_post: PublicPostItem;
+  found_post: PublicPostItem;
+  messages: MessageResponse[];
+}
+
+export interface NotificationResponse {
+  id: string;
+  recipient_user_id: string;
+  actor_user_id: string | null;
+  notification_type: string;
+  entity_type: string;
+  entity_id: string;
+  title_key: string;
+  message_key: string;
+  metadata_json: Record<string, unknown> | null;
+  read_at: string | null;
+  created_at: string;
+}
+
+export interface NotificationUnreadCountResponse {
+  unread_count: number;
+}
+
+export function startMatching(candidateId: string, authToken: string) {
+  return apiRequest<MatchStartResponse>(`/api/v1/match-candidates/${candidateId}/start`, {
+    method: "POST",
+    authToken,
+  });
+}
+
+export function getConversations(authToken: string) {
+  return apiRequest<ConversationShortResponse[]>("/api/v1/conversations", {
+    method: "GET",
+    authToken,
+  });
+}
+
+export function getConversationDetail(conversationId: string, authToken: string) {
+  return apiRequest<ConversationDetailResponse>(`/api/v1/conversations/${conversationId}`, {
+    method: "GET",
+    authToken,
+  });
+}
+
+export function getMessages(conversationId: string, authToken: string, after?: string) {
+  const url = after
+    ? `/api/v1/conversations/${conversationId}/messages?after=${encodeURIComponent(after)}`
+    : `/api/v1/conversations/${conversationId}/messages`;
+  return apiRequest<MessageResponse[]>(url, {
+    method: "GET",
+    authToken,
+  });
+}
+
+export function sendMessage(conversationId: string, body: string, authToken: string) {
+  return apiRequest<MessageResponse>(`/api/v1/conversations/${conversationId}/messages`, {
+    method: "POST",
+    authToken,
+    body: JSON.stringify({ body }),
+  });
+}
+
+export function getNotifications(authToken: string) {
+  return apiRequest<NotificationResponse[]>("/api/v1/notifications", {
+    method: "GET",
+    authToken,
+  });
+}
+
+export function getUnreadNotificationCount(authToken: string) {
+  return apiRequest<NotificationUnreadCountResponse>("/api/v1/notifications/unread-count", {
+    method: "GET",
+    authToken,
+  });
+}
+
+export function markNotificationRead(notificationId: string, authToken: string) {
+  return apiRequest<NotificationResponse>(`/api/v1/notifications/${notificationId}/read`, {
+    method: "POST",
     authToken,
   });
 }

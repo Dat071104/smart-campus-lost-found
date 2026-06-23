@@ -10,6 +10,7 @@ import { MyPostsPage } from "../routes/my-posts-page";
 import { NotificationsPage } from "../routes/notifications-page";
 import { ProfilePage } from "../routes/profile-page";
 import { RegisterPage } from "../routes/register-page";
+import { ChatPage } from "../routes/chat-page";
 
 export const router = createBrowserRouter([
   {
@@ -35,6 +36,14 @@ export const router = createBrowserRouter([
       {
         path: "my-posts",
         element: <MyPostsPage />
+      },
+      {
+        path: "chat",
+        element: <ChatPage />
+      },
+      {
+        path: "chat/:conversationId",
+        element: <ChatPage />
       },
       {
         path: "notifications",

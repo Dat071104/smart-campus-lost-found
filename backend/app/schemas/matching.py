@@ -25,3 +25,11 @@ class MatchCandidateResponse(BaseModel):
 class MatchCandidateRunResponse(BaseModel):
     count: int
     message: str | None = None
+
+
+class MatchStartResponse(BaseModel):
+    match_id: UUID
+    conversation_id: UUID
+    status: str
+
+    model_config = {"from_attributes": True}

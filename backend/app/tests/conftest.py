@@ -82,14 +82,46 @@ def get_or_create_second_user_headers(client: TestClient):
     return _inner
 
 
+@pytest.fixture()
+def get_or_create_third_user_headers(client: TestClient):
+    """Factory fixture: returns a callable that returns third user's auth headers."""
+    _cached: dict | None = None
+
+    def _inner() -> dict:
+        nonlocal _cached
+        if _cached is not None:
+            return _cached
+        client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": "user3@example.edu",
+                "password": "Password123!",
+                "locale": "vi",
+            },
+        )
+        login_response = client.post(
+            "/api/v1/auth/login",
+            json={
+                "email": "user3@example.edu",
+                "password": "Password123!",
+            },
+        )
+        assert login_response.status_code == 200
+        token = login_response.json()["access_token"]
+        _cached = {"Authorization": f"Bearer {token}"}
+        return _cached
+
+    return _inner
+
+
 @pytest.fixture(autouse=True)
 def clean_database() -> Generator[None, None, None]:
     with SessionLocal() as session:
-        session.execute(text("TRUNCATE TABLE audit_logs, reports, posts, background_jobs, users RESTART IDENTITY CASCADE"))
+        session.execute(text("TRUNCATE TABLE audit_logs, reports, posts, background_jobs, users, matches, conversations, messages, notifications RESTART IDENTITY CASCADE"))
         session.commit()
 
     yield
 
     with SessionLocal() as session:
-        session.execute(text("TRUNCATE TABLE audit_logs, reports, posts, background_jobs, users RESTART IDENTITY CASCADE"))
+        session.execute(text("TRUNCATE TABLE audit_logs, reports, posts, background_jobs, users, matches, conversations, messages, notifications RESTART IDENTITY CASCADE"))
         session.commit()

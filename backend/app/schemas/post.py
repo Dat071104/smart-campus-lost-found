@@ -93,6 +93,7 @@ class PublishResponse(BaseModel):
 
 class PostPublicResponse(BaseModel):
     id: UUID
+    owner_user_id: UUID
     post_type: PostType
     category: PostCategory
     title_public: str

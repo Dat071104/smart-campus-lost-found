@@ -5,5 +5,21 @@ from app.models.post import Post
 from app.models.report import Report
 from app.models.user import User
 from app.models.match_candidate import MatchCandidate
+from app.models.match import Match
+from app.models.conversation import Conversation
+from app.models.message import Message
+from app.models.notification import Notification
 
-__all__ = ["AuditLog", "BackgroundJob", "Base", "Post", "Report", "User", "MatchCandidate"]
+__all__ = [
+    "AuditLog",
+    "BackgroundJob",
+    "Base",
+    "Post",
+    "Report",
+    "User",
+    "MatchCandidate",
+    "Match",
+    "Conversation",
+    "Message",
+    "Notification",
+]
