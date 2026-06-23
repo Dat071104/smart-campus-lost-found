@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from uuid import UUID, uuid4
 from datetime import datetime, timezone
 import pytest
@@ -281,6 +282,26 @@ class TestPhase6Endpoints:
             db_session.commit()
         db_session.rollback()
 
+    def test_database_check_constraint_rejects_same_post_pair(self, client, auth_headers, db_session):
+        src_id = self._create_and_publish_post(client, auth_headers)
+
+        from sqlalchemy.exc import IntegrityError
+
+        db_session.rollback()
+        same_pair = MatchCandidate(
+            source_post_id=UUID(src_id),
+            candidate_post_id=UUID(src_id),
+            score=90.0,
+            score_level="high",
+            score_breakdown_json={},
+            system_status="active"
+        )
+        db_session.add(same_pair)
+
+        with pytest.raises(IntegrityError):
+            db_session.commit()
+        db_session.rollback()
+
     def test_access_control(self, client, auth_headers, get_or_create_second_user_headers):
         owner_headers = auth_headers
         second_headers = get_or_create_second_user_headers()
@@ -337,3 +358,159 @@ class TestPhase6Endpoints:
         assert RAW_EMAIL not in res_body
         assert RAW_LICENSE not in res_body
         assert RAW_STUDENT_ID not in res_body
+
+    def test_threshold_below_50_is_ignored(self, client, auth_headers, get_or_create_second_user_headers):
+        owner_headers = auth_headers
+        second_headers = get_or_create_second_user_headers()
+
+        src_id = self._create_and_publish_post(
+            client,
+            owner_headers,
+            description="Lost wallet near library.",
+            location="Library",
+            post_type="lost",
+            category="wallet",
+            event_time_start="2026-06-22T08:00:00+07:00",
+            event_time_end="2026-06-22T12:00:00+07:00",
+            private_identifying_info="",
+            raw_form_json_private={"student_id": "2251120345"},
+        )
+
+        ignored_candidate_id = self._create_and_publish_post(
+            client,
+            second_headers,
+            description="Found object elsewhere.",
+            location="Dormitory gate",
+            post_type="found",
+            category="wallet",
+            event_time_start="2026-06-26T08:00:00+07:00",
+            event_time_end="2026-06-26T12:00:00+07:00",
+            private_identifying_info="",
+            raw_form_json_private={"student_id": "2251120999"},
+        )
+
+        run_res = client.post(f"/api/v1/posts/{src_id}/match-candidates/run", headers=owner_headers)
+        assert run_res.status_code == 200
+
+        candidates_res = client.get(f"/api/v1/posts/{src_id}/match-candidates", headers=owner_headers)
+        assert candidates_res.status_code == 200
+        candidate_post_ids = [candidate["candidate_post_id"] for candidate in candidates_res.json()]
+
+        assert ignored_candidate_id not in candidate_post_ids
+
+    def test_candidate_list_is_source_scoped_and_breakdown_is_pii_free(
+        self,
+        client,
+        auth_headers,
+        get_or_create_second_user_headers,
+    ):
+        owner_headers = auth_headers
+        second_headers = get_or_create_second_user_headers()
+
+        src_wallet_id = self._create_and_publish_post(
+            client,
+            owner_headers,
+            description=PII_DESCRIPTION,
+            location=PII_LOCATION,
+            post_type="lost",
+            category="wallet",
+        )
+        src_key_id = self._create_and_publish_post(
+            client,
+            owner_headers,
+            description="Mat chia khoa khu C.",
+            location="Khu C",
+            post_type="lost",
+            category="key",
+            private_identifying_info="secret-key-note",
+        )
+
+        wallet_candidate_id = self._create_and_publish_post(
+            client,
+            second_headers,
+            description=PII_DESCRIPTION,
+            location=PII_LOCATION,
+            post_type="found",
+            category="wallet",
+        )
+        self._create_and_publish_post(
+            client,
+            second_headers,
+            description="Nhat duoc chia khoa khu C.",
+            location="Khu C",
+            post_type="found",
+            category="key",
+            private_identifying_info="other-secret",
+        )
+
+        wallet_run = client.post(f"/api/v1/posts/{src_wallet_id}/match-candidates/run", headers=owner_headers)
+        key_run = client.post(f"/api/v1/posts/{src_key_id}/match-candidates/run", headers=owner_headers)
+        assert wallet_run.status_code == 200
+        assert key_run.status_code == 200
+
+        wallet_candidates_res = client.get(
+            f"/api/v1/posts/{src_wallet_id}/match-candidates",
+            headers=owner_headers,
+        )
+        assert wallet_candidates_res.status_code == 200
+        wallet_candidates = wallet_candidates_res.json()
+
+        assert len(wallet_candidates) == 1
+        assert wallet_candidates[0]["source_post_id"] == src_wallet_id
+        assert wallet_candidates[0]["candidate_post_id"] == wallet_candidate_id
+
+        candidate_post = wallet_candidates[0]["candidate_post"]
+        assert "description_private" not in candidate_post
+        assert "raw_form_json_private" not in candidate_post
+        assert "location_text" not in candidate_post
+
+        breakdown = wallet_candidates[0]["score_breakdown_json"]
+        assert set(breakdown.keys()) == {
+            "category_score",
+            "location_score",
+            "time_score",
+            "keyword_score",
+            "identity_score_if_available",
+        }
+        assert all(isinstance(value, (int, float)) for value in breakdown.values())
+
+        serialized_candidate = json.dumps(wallet_candidates[0], ensure_ascii=False)
+        assert RAW_NAME not in serialized_candidate
+        assert RAW_PHONE not in serialized_candidate
+        assert RAW_EMAIL not in serialized_candidate
+        assert RAW_LICENSE not in serialized_candidate
+        assert RAW_STUDENT_ID not in serialized_candidate
+
+    def test_phase6_does_not_expose_match_or_conversation_actions(
+        self,
+        client,
+        auth_headers,
+        get_or_create_second_user_headers,
+    ):
+        owner_headers = auth_headers
+        second_headers = get_or_create_second_user_headers()
+
+        src_id = self._create_and_publish_post(client, owner_headers, post_type="lost", category="wallet")
+        self._create_and_publish_post(
+            client,
+            second_headers,
+            post_type="found",
+            category="wallet",
+            raw_form_json_private={"student_id": RAW_STUDENT_ID},
+        )
+
+        run_res = client.post(f"/api/v1/posts/{src_id}/match-candidates/run", headers=owner_headers)
+        assert run_res.status_code == 200
+
+        list_res = client.get(f"/api/v1/posts/{src_id}/match-candidates", headers=owner_headers)
+        assert list_res.status_code == 200
+        body = list_res.json()
+        assert body
+        first_candidate = body[0]
+        assert "match_id" not in first_candidate
+        assert "conversation_id" not in first_candidate
+        assert "notification_id" not in first_candidate
+        assert "auto_suggested" not in first_candidate
+
+        assert client.post("/api/v1/matches", headers=owner_headers).status_code == 404
+        assert client.post("/api/v1/conversations", headers=owner_headers).status_code == 404
