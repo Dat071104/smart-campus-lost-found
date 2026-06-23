@@ -64,3 +64,8 @@ class Post(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
     owner = relationship("User", back_populates="posts")
     reports = relationship("Report", back_populates="post")
+
+    @property
+    def location_public(self) -> str | None:
+        from app.services.sanitizer import sanitize_text
+        return sanitize_text(self.location_text) if self.location_text else None

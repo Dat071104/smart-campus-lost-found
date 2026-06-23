@@ -5,7 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from app.models.enums import PostCategory, PostType
+from app.models.enums import PostCategory, PostType, ReportReason
 
 
 class DraftCreateRequest(BaseModel):
@@ -88,4 +88,44 @@ class PublishResponse(BaseModel):
     status: str
     created_at: datetime
     updated_at: datetime
+    model_config = {"from_attributes": True}
+
+
+class PostPublicResponse(BaseModel):
+    id: UUID
+    post_type: PostType
+    category: PostCategory
+    title_public: str
+    description_public: str | None
+    location_public: str | None
+    event_time_start: datetime | None
+    event_time_end: datetime | None
+    status: str
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class PostPublicPaginationResponse(BaseModel):
+    items: list[PostPublicResponse]
+    total: int
+    page: int
+    size: int
+    pages: int
+
+
+class ReportCreateRequest(BaseModel):
+    reason_key: ReportReason
+
+
+class ReportResponse(BaseModel):
+    id: UUID
+    reporter_user_id: UUID
+    post_id: UUID
+    reason_key: ReportReason
+    status: str
+    created_at: datetime
+    updated_at: datetime
+
     model_config = {"from_attributes": True}

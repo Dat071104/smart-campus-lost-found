@@ -4,6 +4,7 @@ import { LayoutShell } from "./layout-shell";
 import { CreatePostPage } from "../routes/create-post-page";
 import { AdminPage } from "../routes/admin-page";
 import { FeedPage } from "../routes/feed-page";
+import { PostDetailPage } from "../routes/post-detail-page";
 import { LoginPage } from "../routes/login-page";
 import { MyPostsPage } from "../routes/my-posts-page";
 import { NotificationsPage } from "../routes/notifications-page";
@@ -22,6 +23,10 @@ export const router = createBrowserRouter([
       {
         path: "feed",
         element: <FeedPage />
+      },
+      {
+        path: "posts/:postId",
+        element: <PostDetailPage />
       },
       {
         path: "create-post",

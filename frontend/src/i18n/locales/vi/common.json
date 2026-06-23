@@ -61,9 +61,24 @@
     "offline": "Backend chua san sang ket noi"
   },
   "feed": {
-    "title": "Cho cho bang tin cong khai",
-    "description": "Phase 01 chi giu shell san sang cho danh sach bai dang o cac phase sau."
+    "title": "Bảng tin công khai",
+    "description": "Tìm kiếm và lọc các vật phẩm thất lạc hoặc nhặt được trong khuôn viên trường.",
+    "searchPlaceholder": "Tìm kiếm từ khóa...",
+    "locationPlaceholder": "Địa điểm...",
+    "filterType": "Loại",
+    "filterCategory": "Danh mục",
+    "filterLocation": "Địa điểm",
+    "filterStartDate": "Từ ngày",
+    "filterEndDate": "Đến ngày",
+    "all": "Tất cả",
+    "noPosts": "Không tìm thấy bài đăng nào.",
+    "prev": "Trước",
+    "next": "Sau",
+    "pageInfo": "Trang {{current}} / {{total}}",
+    "lost": "Đồ thất lạc",
+    "found": "Đồ nhặt được"
   },
+
   "createPost": {
     "title": "Tao bai dang nhap",
     "description": "Bai dang se duoc luu o trang thai nhap. No se khong xuat hien cong khai.",
@@ -138,8 +153,45 @@
     }
   },
   "myPosts": {
-    "title": "Cho cho bai cua toi",
-    "description": "Quan ly bai dang ca nhan se mo o phase sau."
+    "title": "Bài viết của tôi",
+    "description": "Quản lý bài đăng cá nhân của bạn.",
+    "noPosts": "Bạn chưa tạo bài đăng nào.",
+    "status": "Trạng thái",
+    "markResolved": "Đánh dấu đã nhận lại",
+    "resolveSuccess": "Cập nhật trạng thái thành công.",
+    "resolveError": "Không thể cập nhật trạng thái.",
+    "statuses": {
+      "draft": "Bản nháp",
+      "active": "Đang hoạt động",
+      "returned": "Đã nhận lại",
+      "hidden": "Bị ẩn",
+      "expired": "Đã hết hạn"
+    }
+  },
+  "postDetail": {
+    "title": "Chi tiết bài đăng",
+    "lost": "Thất lạc",
+    "found": "Nhặt được",
+    "type": "Loại",
+    "category": "Danh mục",
+    "location": "Địa điểm",
+    "date": "Thời gian",
+    "description": "Mô tả",
+    "createdAt": "Ngày đăng",
+    "reportButton": "Báo cáo bài viết",
+    "reportSuccess": "Báo cáo bài viết thành công.",
+    "reportError": "Báo cáo bài viết thất bại.",
+    "reportModalTitle": "Báo cáo bài đăng",
+    "reportReasonLabel": "Chọn lý do báo cáo",
+    "submitReport": "Gửi báo cáo",
+    "cancel": "Hủy",
+    "reasons": {
+      "spam": "Tin rác / Spam",
+      "abusive": "Lạm dụng / Quấy rối",
+      "privacy": "Vi phạm quyền riêng tư",
+      "duplicate": "Bài trùng lặp",
+      "other": "Lý do khác"
+    }
   },
   "notifications": {
     "title": "Cho cho thong bao",

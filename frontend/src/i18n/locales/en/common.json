@@ -61,9 +61,24 @@
     "offline": "Backend is not reachable yet"
   },
   "feed": {
-    "title": "Public feed placeholder",
-    "description": "Phase 01 keeps the shell ready for post listing in later phases."
+    "title": "Public Feed",
+    "description": "Search and filter lost or found items around the campus.",
+    "searchPlaceholder": "Search keywords...",
+    "locationPlaceholder": "Location...",
+    "filterType": "Type",
+    "filterCategory": "Category",
+    "filterLocation": "Location",
+    "filterStartDate": "From date",
+    "filterEndDate": "To date",
+    "all": "All",
+    "noPosts": "No posts found.",
+    "prev": "Prev",
+    "next": "Next",
+    "pageInfo": "Page {{current}} / {{total}}",
+    "lost": "Lost",
+    "found": "Found"
   },
+
   "createPost": {
     "title": "Create draft post",
     "description": "Your post will be saved as a draft. It will not appear publicly.",
@@ -138,8 +153,45 @@
     }
   },
   "myPosts": {
-    "title": "My posts placeholder",
-    "description": "Personal post management will open in a later phase."
+    "title": "My posts",
+    "description": "Manage your own posts.",
+    "noPosts": "You haven't created any posts yet.",
+    "status": "Status",
+    "markResolved": "Mark as resolved",
+    "resolveSuccess": "Status updated successfully.",
+    "resolveError": "Failed to update status.",
+    "statuses": {
+      "draft": "Draft",
+      "active": "Active",
+      "returned": "Returned",
+      "hidden": "Hidden",
+      "expired": "Expired"
+    }
+  },
+  "postDetail": {
+    "title": "Post Detail",
+    "lost": "Lost",
+    "found": "Found",
+    "type": "Type",
+    "category": "Category",
+    "location": "Location",
+    "date": "Date & Time",
+    "description": "Description",
+    "createdAt": "Posted on",
+    "reportButton": "Report post",
+    "reportSuccess": "Reported successfully.",
+    "reportError": "Failed to report post.",
+    "reportModalTitle": "Report Post",
+    "reportReasonLabel": "Select reason for reporting",
+    "submitReport": "Submit Report",
+    "cancel": "Cancel",
+    "reasons": {
+      "spam": "Spam / Off-topic",
+      "abusive": "Abusive / Harassment",
+      "privacy": "Privacy violation",
+      "duplicate": "Duplicate post",
+      "other": "Other reason"
+    }
   },
   "notifications": {
     "title": "Notifications placeholder",

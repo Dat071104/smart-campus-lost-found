@@ -1,16 +1,17 @@
-from __future__ import annotations
-
+from datetime import datetime
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, status, Query
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.api.deps.auth import get_current_user
 from app.core.errors import ApiException
 from app.core.security import create_preview_token, hash_preview_state, verify_preview_token
 from app.db.session import get_db
-from app.models.enums import PostStatus
+from app.models.enums import PostStatus, PostType, PostCategory, ReportStatus
 from app.models.post import Post
+from app.models.report import Report
 from app.models.user import User
 from app.schemas.post import (
     DraftCreateRequest,
@@ -18,8 +19,13 @@ from app.schemas.post import (
     DraftPreviewResponse,
     PublishRequest,
     PublishResponse,
+    PostPublicResponse,
+    PostPublicPaginationResponse,
+    ReportCreateRequest,
+    ReportResponse,
 )
 from app.services.sanitizer import build_public_preview
+
 
 router = APIRouter(prefix="/posts")
 
@@ -263,3 +269,167 @@ def publish_draft(
         created_at=post.created_at,
         updated_at=post.updated_at,
     )
+
+
+@router.get("", response_model=PostPublicPaginationResponse)
+def get_public_posts(
+    page: int = Query(default=1, ge=1),
+    size: int = Query(default=10, ge=1, le=100),
+    keyword: str | None = Query(default=None, max_length=100),
+    post_type: PostType | None = Query(default=None),
+    category: PostCategory | None = Query(default=None),
+    location: str | None = Query(default=None, max_length=100),
+    start_date: datetime | None = Query(default=None),
+    end_date: datetime | None = Query(default=None),
+    db: Session = Depends(get_db),
+) -> PostPublicPaginationResponse:
+    query = db.query(Post).filter(Post.status == PostStatus.ACTIVE)
+
+    if post_type is not None:
+        query = query.filter(Post.post_type == post_type)
+    if category is not None:
+        query = query.filter(Post.category == category)
+    if keyword is not None:
+        keyword_search = f"%{keyword}%"
+        query = query.filter(
+            or_(
+                Post.title_public.ilike(keyword_search),
+                Post.description_public.ilike(keyword_search),
+            )
+        )
+    if location is not None:
+        location_search = f"%{location}%"
+        query = query.filter(Post.location_text.ilike(location_search))
+    if start_date is not None:
+        query = query.filter(Post.event_time_start >= start_date)
+    if end_date is not None:
+        query = query.filter(Post.event_time_start <= end_date)
+
+    total = query.count()
+    query = query.order_by(Post.created_at.desc())
+    offset = (page - 1) * size
+    items = query.offset(offset).limit(size).all()
+    pages = (total + size - 1) // size if total > 0 else 0
+
+    return PostPublicPaginationResponse(
+        items=items,
+        total=total,
+        page=page,
+        size=size,
+        pages=pages,
+    )
+
+
+@router.get("/my", response_model=list[DraftDetailResponse])
+def get_my_posts(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> list[DraftDetailResponse]:
+    posts = (
+        db.query(Post)
+        .filter(Post.owner_user_id == current_user.id)
+        .order_by(Post.created_at.desc())
+        .all()
+    )
+    return [_post_to_draft_detail(p) for p in posts]
+
+
+@router.get("/{post_id}", response_model=PostPublicResponse)
+def get_public_post(
+    post_id: UUID,
+    db: Session = Depends(get_db),
+) -> PostPublicResponse:
+    post = db.get(Post, post_id)
+    if post is None or post.status != PostStatus.ACTIVE:
+        raise ApiException(
+            status_code=404,
+            error_code="post_not_found",
+            message_key="posts.errors.not_found",
+        )
+    return post
+
+
+@router.post("/{post_id}/resolve", response_model=PublishResponse)
+def resolve_post(
+    post_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> PublishResponse:
+    post = db.get(Post, post_id)
+    if post is None:
+        raise ApiException(
+            status_code=404,
+            error_code="post_not_found",
+            message_key="posts.errors.not_found",
+        )
+
+    if post.owner_user_id != current_user.id:
+        raise ApiException(
+            status_code=403,
+            error_code="forbidden",
+            message_key="posts.errors.forbidden",
+        )
+
+    if post.status != PostStatus.ACTIVE:
+        raise ApiException(
+            status_code=400,
+            error_code="invalid_post_status",
+            message_key="posts.errors.invalid_post_status",
+        )
+
+    post.status = PostStatus.RETURNED
+    db.add(post)
+    db.commit()
+    db.refresh(post)
+
+    _, _, location_public = build_public_preview(
+        post_type=post.post_type.value,
+        category=post.category.value,
+        description_private=post.description_private,
+        location_text=post.location_text,
+        locale=_get_request_locale(current_user),
+    )
+
+    return PublishResponse(
+        id=post.id,
+        owner_user_id=post.owner_user_id,
+        post_type=post.post_type,
+        category=post.category,
+        title_public=post.title_public,
+        description_public=post.description_public,
+        location_public=location_public,
+        event_time_start=post.event_time_start,
+        event_time_end=post.event_time_end,
+        status=post.status.value,
+        created_at=post.created_at,
+        updated_at=post.updated_at,
+    )
+
+
+@router.post("/{post_id}/reports", response_model=ReportResponse, status_code=status.HTTP_201_CREATED)
+def report_post(
+    post_id: UUID,
+    payload: ReportCreateRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> ReportResponse:
+    post = db.get(Post, post_id)
+    if post is None or post.status != PostStatus.ACTIVE:
+        raise ApiException(
+            status_code=404,
+            error_code="post_not_found",
+            message_key="posts.errors.not_found",
+        )
+
+    report = Report(
+        reporter_user_id=current_user.id,
+        post_id=post.id,
+        reason_key=payload.reason_key,
+        status=ReportStatus.OPEN,
+    )
+
+    db.add(report)
+    db.commit()
+    db.refresh(report)
+
+    return report
