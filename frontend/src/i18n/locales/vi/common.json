@@ -221,5 +221,27 @@
   },
   "common": {
     "cardLabel": "Nen tang"
+  },
+  "matching": {
+    "title": "Ứng viên trùng khớp",
+    "runCheck": "Kiểm tra ứng viên trùng khớp",
+    "running": "Đang quét tìm ứng viên...",
+    "noCandidates": "Chưa tìm thấy ứng viên nào phù hợp.",
+    "level": "Mức độ trùng khớp",
+    "score": "Điểm tương đồng",
+    "startMatching": "Bắt đầu kết nối",
+    "nextPhaseHelp": "Chức năng kết nối sẽ khả dụng ở Phase tiếp theo",
+    "levels": {
+      "weak": "Thấp",
+      "medium": "Trung bình",
+      "high": "Cao"
+    },
+    "breakdown": {
+      "category": "Danh mục",
+      "location": "Địa điểm",
+      "time": "Thời gian",
+      "keyword": "Từ khóa",
+      "identity": "Nhận dạng"
+    }
   }
 }

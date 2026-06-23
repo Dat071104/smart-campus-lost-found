@@ -177,3 +177,42 @@ export function reportPost(postId: string, reasonKey: string, authToken: string)
     body: JSON.stringify({ reason_key: reasonKey }),
   });
 }
+
+export interface MatchCandidateResponse {
+  id: string;
+  source_post_id: string;
+  candidate_post_id: string;
+  score: number;
+  score_level: string;
+  score_breakdown_json: {
+    category_score: number;
+    location_score: number;
+    time_score: number;
+    keyword_score: number;
+    identity_score_if_available: number;
+  };
+  system_status: string;
+  user_action: string | null;
+  candidate_post: PublicPostItem;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MatchCandidateRunResponse {
+  count: number;
+  message: string | null;
+}
+
+export function runMatchCandidates(postId: string, authToken: string) {
+  return apiRequest<MatchCandidateRunResponse>(`/api/v1/posts/${postId}/match-candidates/run`, {
+    method: "POST",
+    authToken,
+  });
+}
+
+export function fetchMatchCandidates(postId: string, authToken: string) {
+  return apiRequest<MatchCandidateResponse[]>(`/api/v1/posts/${postId}/match-candidates`, {
+    method: "GET",
+    authToken,
+  });
+}

@@ -1,9 +1,10 @@
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Navigate } from "react-router-dom";
 
 import { useAuth } from "../features/auth/auth-context";
-import { fetchMyPosts, resolvePost } from "../features/posts/api/posts-api";
+import { fetchMyPosts, resolvePost, fetchMatchCandidates, runMatchCandidates } from "../features/posts/api/posts-api";
 
 export function MyPostsPage() {
   const { t } = useTranslation();
@@ -137,9 +138,133 @@ export function MyPostsPage() {
                   </button>
                 </div>
               )}
+
+              {post.status === "active" && (
+                <MatchCandidatesSection postId={post.id} token={token} />
+              )}
             </div>
           ))}
       </div>
     </section>
+  );
+}
+
+function MatchCandidatesSection({ postId, token }: { postId: string; token: string }) {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const [isExpanded, setIsExpanded] = useState(false);
+
+  const { data: candidates, isLoading } = useQuery({
+    queryKey: ["match-candidates", postId],
+    queryFn: () => fetchMatchCandidates(postId, token),
+    enabled: isExpanded,
+  });
+
+  const runMutation = useMutation({
+    mutationFn: () => runMatchCandidates(postId, token),
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ["match-candidates", postId] });
+      alert(t("matching.running") + ` (${data.count} candidates)`);
+    },
+    onError: () => {
+      alert(t("auth.errors.request_failed"));
+    },
+  });
+
+  return (
+    <div className="mt-3 pt-3 border-t border-line space-y-2">
+      <div className="flex items-center justify-between">
+        <button
+          onClick={() => setIsExpanded(!isExpanded)}
+          className="text-xs font-semibold text-accent hover:underline flex items-center gap-1 focus:outline-none"
+        >
+          {isExpanded ? "▼" : "▶"} {t("matching.title")} {candidates ? `(${candidates.length})` : ""}
+        </button>
+
+        {isExpanded && (
+          <button
+            onClick={() => runMutation.mutate()}
+            disabled={runMutation.isPending}
+            className="rounded-lg bg-surface border border-line px-2 py-1 text-3xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50 transition"
+          >
+            {runMutation.isPending ? t("matching.running") : t("matching.runCheck")}
+          </button>
+        )}
+      </div>
+
+      {isExpanded && (
+        <div className="space-y-2 pl-2">
+          {isLoading && <div className="text-3xs text-slate-400 py-2">{t("health.loading")}</div>}
+
+          {!isLoading && (!candidates || candidates.length === 0) && (
+            <div className="text-3xs text-slate-400 py-2">{t("matching.noCandidates")}</div>
+          )}
+
+          {!isLoading &&
+            candidates &&
+            candidates.map((c) => (
+              <div key={c.id} className="rounded-2xl border border-line bg-surface p-3 space-y-2 animate-in fade-in slide-in-from-top-1 duration-150">
+                <div className="flex justify-between items-start gap-2">
+                  <h4 className="text-xs font-bold text-ink leading-tight">
+                    {c.candidate_post.title_public}
+                  </h4>
+                  <span
+                    className={`inline-block rounded px-1.5 py-0.5 text-4xs font-bold uppercase tracking-wide border ${
+                      c.score_level === "high"
+                        ? "bg-emerald-50 text-emerald-600 border-emerald-100"
+                        : c.score_level === "medium"
+                        ? "bg-blue-50 text-blue-600 border-blue-100"
+                        : "bg-slate-50 text-slate-600 border border-slate-100"
+                    }`}
+                  >
+                    {t(`matching.levels.${c.score_level}`)} ({c.score}%)
+                  </span>
+                </div>
+
+                {c.candidate_post.description_public && (
+                  <p className="text-3xs text-slate-500 line-clamp-2">
+                    {c.candidate_post.description_public}
+                  </p>
+                )}
+
+                <div className="grid grid-cols-5 gap-1 pt-1 text-4xs text-slate-400 font-semibold text-center uppercase tracking-wider bg-slate-50/50 p-1.5 rounded-lg border border-line">
+                  <div>
+                    <div className="text-slate-500">{t("matching.breakdown.category")}</div>
+                    <div className="font-bold text-slate-700">{c.score_breakdown_json.category_score}%</div>
+                  </div>
+                  <div>
+                    <div className="text-slate-500">{t("matching.breakdown.location")}</div>
+                    <div className="font-bold text-slate-700">{c.score_breakdown_json.location_score}%</div>
+                  </div>
+                  <div>
+                    <div className="text-slate-500">{t("matching.breakdown.time")}</div>
+                    <div className="font-bold text-slate-700">{c.score_breakdown_json.time_score}%</div>
+                  </div>
+                  <div>
+                    <div className="text-slate-500">{t("matching.breakdown.keyword")}</div>
+                    <div className="font-bold text-slate-700">{c.score_breakdown_json.keyword_score}%</div>
+                  </div>
+                  <div>
+                    <div className="text-slate-500">{t("matching.breakdown.identity")}</div>
+                    <div className="font-bold text-slate-700">
+                      {c.score_breakdown_json.identity_score_if_available}%
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex justify-end pt-1">
+                  <button
+                    disabled
+                    title={t("matching.nextPhaseHelp")}
+                    className="rounded bg-slate-100 border border-slate-200 px-2 py-0.5 text-4xs font-semibold text-slate-400 cursor-not-allowed opacity-60"
+                  >
+                    {t("matching.startMatching")}
+                  </button>
+                </div>
+              </div>
+            ))}
+        </div>
+      )}
+    </div>
   );
 }

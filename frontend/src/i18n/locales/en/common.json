@@ -221,5 +221,27 @@
   },
   "common": {
     "cardLabel": "Foundation"
+  },
+  "matching": {
+    "title": "Match Candidates",
+    "runCheck": "Run candidate check",
+    "running": "Scanning for candidates...",
+    "noCandidates": "No suitable candidates found yet.",
+    "level": "Compatibility Level",
+    "score": "Similarity Score",
+    "startMatching": "Start matching",
+    "nextPhaseHelp": "Connection function will be available in the next phase",
+    "levels": {
+      "weak": "Weak",
+      "medium": "Medium",
+      "high": "High"
+    },
+    "breakdown": {
+      "category": "Category",
+      "location": "Location",
+      "time": "Time Proximity",
+      "keyword": "Keywords",
+      "identity": "Identity Details"
+    }
   }
 }

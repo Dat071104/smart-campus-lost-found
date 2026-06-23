@@ -2,7 +2,7 @@ from datetime import datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, status, Query
-from sqlalchemy import or_
+from sqlalchemy import or_, and_
 from sqlalchemy.orm import Session
 
 from app.api.deps.auth import get_current_user
@@ -13,6 +13,7 @@ from app.models.enums import PostStatus, PostType, PostCategory, ReportStatus
 from app.models.post import Post
 from app.models.report import Report
 from app.models.user import User
+from app.models.match_candidate import MatchCandidate
 from app.schemas.post import (
     DraftCreateRequest,
     DraftDetailResponse,
@@ -24,7 +25,9 @@ from app.schemas.post import (
     ReportCreateRequest,
     ReportResponse,
 )
+from app.schemas.matching import MatchCandidateResponse, MatchCandidateRunResponse
 from app.services.sanitizer import build_public_preview
+from app.services.matching import MatchingService
 
 
 router = APIRouter(prefix="/posts")
@@ -433,3 +436,73 @@ def report_post(
     db.refresh(report)
 
     return report
+
+
+@router.post("/{post_id}/match-candidates/run", response_model=MatchCandidateRunResponse)
+def run_match_candidates(
+    post_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> MatchCandidateRunResponse:
+    post = db.get(Post, post_id)
+    if post is None:
+        raise ApiException(
+            status_code=404,
+            error_code="post_not_found",
+            message_key="posts.errors.not_found",
+        )
+
+    if post.owner_user_id != current_user.id:
+        raise ApiException(
+            status_code=403,
+            error_code="forbidden",
+            message_key="posts.errors.forbidden",
+        )
+
+    if post.status != PostStatus.ACTIVE:
+        raise ApiException(
+            status_code=400,
+            error_code="invalid_post_status",
+            message_key="posts.errors.invalid_post_status",
+        )
+
+    count = MatchingService.run_candidate_generation(db, post)
+    return MatchCandidateRunResponse(count=count, message="Candidate check completed.")
+
+
+@router.get("/{post_id}/match-candidates", response_model=list[MatchCandidateResponse])
+def get_match_candidates(
+    post_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> list[MatchCandidateResponse]:
+    post = db.get(Post, post_id)
+    if post is None:
+        raise ApiException(
+            status_code=404,
+            error_code="post_not_found",
+            message_key="posts.errors.not_found",
+        )
+
+    if post.owner_user_id != current_user.id:
+        raise ApiException(
+            status_code=403,
+            error_code="forbidden",
+            message_key="posts.errors.forbidden",
+        )
+
+    candidates = (
+        db.query(MatchCandidate)
+        .filter(
+            and_(
+                MatchCandidate.source_post_id == post_id,
+                MatchCandidate.system_status == "active"
+            )
+        )
+        .all()
+    )
+
+    # Note: candidates relationship automatically loads the candidate_post.
+    # To return correct responses, each match candidate contains candidate_post
+    # which is mapped to PostPublicResponse, naturally hiding private fields.
+    return candidates
