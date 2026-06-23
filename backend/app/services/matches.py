@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 from uuid import UUID
 from sqlalchemy import and_
 from sqlalchemy.orm import Session
@@ -14,6 +15,7 @@ from app.models.message import Message
 from app.models.notification import Notification
 from app.models.audit_log import AuditLog
 from app.models.user import User
+from app.models.match_confirmation import MatchConfirmation
 
 
 class MatchService:
@@ -214,6 +216,13 @@ class MatchService:
                 message_key="chat.errors.conversation_not_found",
             )
 
+        if conversation.status != "active":
+            raise ApiException(
+                status_code=400,
+                error_code="conversation_closed",
+                message_key="chat.errors.conversation_closed",
+            )
+
         match = conversation.match
         lost_post = match.lost_post
         found_post = match.found_post
@@ -281,6 +290,219 @@ class MatchService:
             db.commit()
             db.refresh(msg)
             return msg
+
+        except Exception:
+            db.rollback()
+            raise
+
+    @staticmethod
+    def get_confirmation_status(db: Session, match_id: UUID, current_user: User) -> list[MatchConfirmation]:
+        match = db.get(Match, match_id)
+        if not match:
+            raise ApiException(
+                status_code=404,
+                error_code="match_not_found",
+                message_key="matching.errors.match_not_found",
+            )
+        # Participant check
+        lost_owner_id = match.lost_post.owner_user_id
+        found_owner_id = match.found_post.owner_user_id
+        if current_user.id not in [lost_owner_id, found_owner_id]:
+            raise ApiException(
+                status_code=403,
+                error_code="forbidden",
+                message_key="posts.errors.forbidden",
+            )
+        return db.query(MatchConfirmation).filter(MatchConfirmation.match_id == match_id).all()
+
+    @staticmethod
+    def submit_confirmation(
+        db: Session,
+        match_id: UUID,
+        current_user: User,
+        confirmation_type: str
+    ) -> Match:
+        allowed_types = ["item_identity_confirmed", "handover_completed"]
+        if confirmation_type not in allowed_types:
+            raise ApiException(
+                status_code=400,
+                error_code="invalid_confirmation_type",
+                message_key="matching.errors.invalid_confirmation_type",
+            )
+
+        match = db.get(Match, match_id)
+        if not match:
+            raise ApiException(
+                status_code=404,
+                error_code="match_not_found",
+                message_key="matching.errors.match_not_found",
+            )
+
+        # Only active matches can receive confirmations
+        if match.status != "active":
+            raise ApiException(
+                status_code=400,
+                error_code="match_not_active",
+                message_key="matching.errors.match_not_active",
+            )
+
+        # Participant check
+        lost_owner_id = match.lost_post.owner_user_id
+        found_owner_id = match.found_post.owner_user_id
+        if current_user.id not in [lost_owner_id, found_owner_id]:
+            raise ApiException(
+                status_code=403,
+                error_code="forbidden",
+                message_key="posts.errors.forbidden",
+            )
+
+        # Check if already exists (idempotent)
+        existing = db.query(MatchConfirmation).filter(
+            and_(
+                MatchConfirmation.match_id == match_id,
+                MatchConfirmation.user_id == current_user.id,
+                MatchConfirmation.confirmation_type == confirmation_type
+            )
+        ).first()
+
+        if existing:
+            return match
+
+        try:
+            # Create confirmation
+            conf = MatchConfirmation(
+                match_id=match_id,
+                user_id=current_user.id,
+                confirmation_type=confirmation_type
+            )
+            db.add(conf)
+            db.flush()
+
+            # Create audit log for confirmation
+            audit_conf = AuditLog(
+                actor_user_id=current_user.id,
+                action="submit_confirmation",
+                entity_type="match_confirmation",
+                entity_id=match.id,
+                metadata_json={
+                    "confirmation_type": confirmation_type
+                }
+            )
+            db.add(audit_conf)
+
+            # Retrieve all confirmations for this match
+            all_confs = db.query(MatchConfirmation).filter(MatchConfirmation.match_id == match_id).all()
+
+            # We need 4 distinct confirmations:
+            # - lost_owner: item_identity_confirmed
+            # - lost_owner: handover_completed
+            # - found_owner: item_identity_confirmed
+            # - found_owner: handover_completed
+            required = {
+                (lost_owner_id, "item_identity_confirmed"),
+                (lost_owner_id, "handover_completed"),
+                (found_owner_id, "item_identity_confirmed"),
+                (found_owner_id, "handover_completed")
+            }
+            actual = {(c.user_id, c.confirmation_type) for c in all_confs}
+
+            # Check if all required confirmations exist
+            is_resolved = required.issubset(actual)
+
+            # Send system message & notification for confirmation event
+            conversation = match.conversation
+            if not conversation:
+                conversation = db.query(Conversation).filter(Conversation.match_id == match.id).first()
+
+            if is_resolved:
+                from datetime import timezone
+                # Resolve match
+                match.status = "resolved"
+                match.resolved_at = datetime.now(timezone.utc)
+
+                # Resolve conversation
+                if conversation:
+                    conversation.status = "resolved"
+
+                # Mark posts returned
+                match.lost_post.status = PostStatus.RETURNED
+                match.found_post.status = PostStatus.RETURNED
+
+                # System message for match resolved
+                if conversation:
+                    resolved_msg = Message(
+                        conversation_id=conversation.id,
+                        sender_user_id=None,
+                        message_type="system",
+                        body="Xác nhận kép hoàn tất. Kết nối đã được giải quyết thành công và các bài đăng đã tự động đóng."
+                    )
+                    db.add(resolved_msg)
+
+                # Notifications for both participants
+                for recipient_id in [lost_owner_id, found_owner_id]:
+                    actor_id = found_owner_id if recipient_id == lost_owner_id else lost_owner_id
+                    notif = Notification(
+                        recipient_user_id=recipient_id,
+                        actor_user_id=actor_id,
+                        notification_type="match_resolved",
+                        entity_type="match",
+                        entity_id=match.id,
+                        title_key="notifications.match_resolved.title",
+                        message_key="notifications.match_resolved.message",
+                        metadata_json={
+                            "match_id": str(match.id),
+                            "conversation_id": str(conversation.id) if conversation else None
+                        }
+                    )
+                    db.add(notif)
+
+                # Audit log for resolution
+                audit_resolve = AuditLog(
+                    actor_user_id=None,
+                    action="match_resolved",
+                    entity_type="match",
+                    entity_id=match.id,
+                    metadata_json={
+                        "lost_post_id": str(match.lost_post_id),
+                        "found_post_id": str(match.found_post_id)
+                    }
+                )
+                db.add(audit_resolve)
+
+            else:
+                # Add a system message in the chat that this user has submitted a confirmation
+                if conversation:
+                    type_str = "xác minh đồ vật" if confirmation_type == "item_identity_confirmed" else "xác nhận bàn giao"
+                    role_str = "Chủ tin thất lạc" if current_user.id == lost_owner_id else "Chủ tin nhặt được"
+                    body_text = f"{role_str} đã gửi {type_str}."
+                    event_msg = Message(
+                        conversation_id=conversation.id,
+                        sender_user_id=None,
+                        message_type="system",
+                        body=body_text
+                    )
+                    db.add(event_msg)
+
+                # Send a notification to the other participant
+                other_recipient_id = found_owner_id if current_user.id == lost_owner_id else lost_owner_id
+                notif = Notification(
+                    recipient_user_id=other_recipient_id,
+                    actor_user_id=current_user.id,
+                    notification_type="confirmation_submitted",
+                    entity_type="match",
+                    entity_id=match.id,
+                    title_key="notifications.confirmation_submitted.title",
+                    message_key="notifications.confirmation_submitted.message",
+                    metadata_json={
+                        "match_id": str(match.id),
+                        "confirmation_type": confirmation_type
+                    }
+                )
+                db.add(notif)
+
+            db.commit()
+            db.refresh(match)
+            return match
 
         except Exception:
             db.rollback()

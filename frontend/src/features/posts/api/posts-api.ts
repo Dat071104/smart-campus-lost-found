@@ -332,3 +332,32 @@ export function markNotificationRead(notificationId: string, authToken: string) 
     authToken,
   });
 }
+
+export interface MatchConfirmationBase {
+  user_id: string;
+  confirmation_type: string;
+  created_at: string;
+}
+
+export interface MatchConfirmationsStatusResponse {
+  match_id: string;
+  match_status: string;
+  lost_owner_id: string;
+  found_owner_id: string;
+  confirmations: MatchConfirmationBase[];
+}
+
+export function getMatchConfirmations(matchId: string, authToken: string) {
+  return apiRequest<MatchConfirmationsStatusResponse>(`/api/v1/matches/${matchId}/confirmations`, {
+    method: "GET",
+    authToken,
+  });
+}
+
+export function submitMatchConfirmation(matchId: string, confirmationType: string, authToken: string) {
+  return apiRequest<MatchConfirmationsStatusResponse>(`/api/v1/matches/${matchId}/confirmations`, {
+    method: "POST",
+    authToken,
+    body: JSON.stringify({ confirmation_type: confirmationType }),
+  });
+}

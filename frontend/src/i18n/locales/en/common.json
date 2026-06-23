@@ -210,6 +210,14 @@
     "new_message": {
       "title": "New Message",
       "message": "You received a new message from your connection partner."
+    },
+    "match_resolved": {
+      "title": "Connection Resolved",
+      "message": "The connection has been successfully resolved."
+    },
+    "confirmation_submitted": {
+      "title": "New Confirmation",
+      "message": "Your connection partner has submitted a confirmation."
     }
   },
   "chat": {
@@ -220,6 +228,18 @@
     "empty": "No conversations yet.",
     "noMessages": "No messages yet.",
     "securesSystemMessage": "Conversation started from verified match. Do not share full government ID or Student ID.",
+    "confirmations": {
+      "title": "Confirmation Progress",
+      "identity": "Item identity verified",
+      "handover": "Handover completed",
+      "confirmed": "Confirmed",
+      "pending": "Pending",
+      "yourStatus": "Your status",
+      "partnerStatus": "Partner status",
+      "btnConfirmIdentity": "Confirm Item Identity",
+      "btnConfirmHandover": "Confirm Handover Completed",
+      "resolvedBanner": "This connection has been resolved and closed."
+    },
     "errors": {
       "conversation_not_found": "Conversation not found.",
       "empty_message": "Message body cannot be empty.",

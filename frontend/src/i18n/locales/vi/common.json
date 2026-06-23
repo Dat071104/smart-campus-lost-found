@@ -210,6 +210,14 @@
     "new_message": {
       "title": "Tin nhắn mới",
       "message": "Bạn có tin nhắn mới từ đối tác kết nối."
+    },
+    "match_resolved": {
+      "title": "Kết nối hoàn thành",
+      "message": "Kết nối đã được giải quyết thành công."
+    },
+    "confirmation_submitted": {
+      "title": "Xác nhận mới",
+      "message": "Đối tác kết nối đã gửi một xác nhận mới."
     }
   },
   "chat": {
@@ -220,6 +228,18 @@
     "empty": "Chưa có cuộc trò chuyện nào.",
     "noMessages": "Chưa có tin nhắn nào.",
     "securesSystemMessage": "Cuộc trò chuyện được tạo từ đề xuất đã xác thực. Không chia sẻ CCCD hay MSSV đầy đủ qua chat.",
+    "confirmations": {
+      "title": "Tiến trình xác nhận",
+      "identity": "Đúng đồ vật",
+      "handover": "Bàn giao hoàn tất",
+      "confirmed": "Đã xác nhận",
+      "pending": "Chờ xác nhận",
+      "yourStatus": "Trạng thái của bạn",
+      "partnerStatus": "Trạng thái đối phương",
+      "btnConfirmIdentity": "Xác nhận đúng đồ vật",
+      "btnConfirmHandover": "Xác nhận đã bàn giao",
+      "resolvedBanner": "Kết nối này đã được hoàn tất và đóng."
+    },
     "errors": {
       "conversation_not_found": "Không tìm thấy cuộc hội thoại.",
       "empty_message": "Nội dung tin nhắn không được để trống.",

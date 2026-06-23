@@ -9,6 +9,8 @@ import {
   getConversationDetail,
   sendMessage,
   getMessages,
+  getMatchConfirmations,
+  submitMatchConfirmation,
 } from "../features/posts/api/posts-api";
 
 export function ChatPage() {
@@ -81,6 +83,34 @@ export function ChatPage() {
 
   const activeMessages = polledMessages || conversation?.messages || [];
 
+  // Fetch confirmations
+  const { data: confirmationsStatus } = useQuery({
+    queryKey: ["match-confirmations", conversation?.match_id, token],
+    queryFn: () => getMatchConfirmations(conversation!.match_id, token),
+    enabled: Boolean(conversation?.match_id && token),
+    refetchInterval: 3000,
+  });
+
+  // Mutation to submit confirmation
+  const confirmationMutation = useMutation({
+    mutationFn: (confirmationType: string) =>
+      submitMatchConfirmation(conversation!.match_id, confirmationType, token),
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: ["match-confirmations", conversation?.match_id, token],
+      });
+      queryClient.invalidateQueries({
+        queryKey: ["conversation-detail", conversationId, token],
+      });
+      queryClient.invalidateQueries({
+        queryKey: ["conversation-messages", conversationId, token],
+      });
+    },
+    onError: () => {
+      alert(t("auth.errors.request_failed"));
+    },
+  });
+
   // Rendering Detail Thread
   if (conversationId) {
     if (isDetailLoading) {
@@ -111,6 +141,38 @@ export function ChatPage() {
       currentUser.id === conversation.lost_post.owner_user_id
         ? conversation.found_post
         : conversation.lost_post;
+
+    const isLostOwner = currentUser.id === conversation.lost_post.owner_user_id;
+    const isFoundOwner = currentUser.id === conversation.found_post.owner_user_id;
+
+    const lostIdentityConfirmed = confirmationsStatus?.confirmations.some(
+      (c) =>
+        c.user_id === conversation.lost_post.owner_user_id &&
+        c.confirmation_type === "item_identity_confirmed"
+    ) || false;
+    const lostHandoverConfirmed = confirmationsStatus?.confirmations.some(
+      (c) =>
+        c.user_id === conversation.lost_post.owner_user_id &&
+        c.confirmation_type === "handover_completed"
+    ) || false;
+
+    const foundIdentityConfirmed = confirmationsStatus?.confirmations.some(
+      (c) =>
+        c.user_id === conversation.found_post.owner_user_id &&
+        c.confirmation_type === "item_identity_confirmed"
+    ) || false;
+    const foundHandoverConfirmed = confirmationsStatus?.confirmations.some(
+      (c) =>
+        c.user_id === conversation.found_post.owner_user_id &&
+        c.confirmation_type === "handover_completed"
+    ) || false;
+
+    const myIdentityConfirmed = isLostOwner ? lostIdentityConfirmed : foundIdentityConfirmed;
+    const myHandoverConfirmed = isLostOwner ? lostHandoverConfirmed : foundHandoverConfirmed;
+
+    const isResolved =
+      conversation.status === "resolved" ||
+      confirmationsStatus?.match_status === "resolved";
 
     return (
       <section className="space-y-4">
@@ -146,6 +208,85 @@ export function ChatPage() {
 
         {/* Chat window */}
         <div className="flex flex-col rounded-3xl border border-line bg-panel overflow-hidden shadow-sm">
+          {/* Confirmation Progress Section */}
+          <div className="border-b border-line bg-slate-50 p-4">
+            <div className="flex flex-col gap-3">
+              <div className="flex justify-between items-center">
+                <span className="text-xs font-bold text-slate-700">{t("chat.confirmations.title")}</span>
+                {isResolved && (
+                  <span className="rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 px-2.5 py-0.5 text-4xs font-bold uppercase tracking-wider">
+                    {t("myPosts.statuses.returned")}
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-4 text-3xs">
+                {/* Lost owner progress */}
+                <div className="space-y-1.5 bg-white border border-line rounded-2xl p-3">
+                  <p className="font-semibold text-slate-600">
+                    👤 {isLostOwner ? t("chat.confirmations.yourStatus") : t("chat.confirmations.partnerStatus")} ({t("createPost.step1.lost")})
+                  </p>
+                  <div className="flex items-center gap-1.5">
+                    <span className={lostIdentityConfirmed ? "text-emerald-500" : "text-slate-400"}>
+                      {lostIdentityConfirmed ? "●" : "○"}
+                    </span>
+                    <span>{t("chat.confirmations.identity")}: {lostIdentityConfirmed ? t("chat.confirmations.confirmed") : t("chat.confirmations.pending")}</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className={lostHandoverConfirmed ? "text-emerald-500" : "text-slate-400"}>
+                      {lostHandoverConfirmed ? "●" : "○"}
+                    </span>
+                    <span>{t("chat.confirmations.handover")}: {lostHandoverConfirmed ? t("chat.confirmations.confirmed") : t("chat.confirmations.pending")}</span>
+                  </div>
+                </div>
+
+                {/* Found owner progress */}
+                <div className="space-y-1.5 bg-white border border-line rounded-2xl p-3">
+                  <p className="font-semibold text-slate-600">
+                    👤 {isFoundOwner ? t("chat.confirmations.yourStatus") : t("chat.confirmations.partnerStatus")} ({t("createPost.step1.found")})
+                  </p>
+                  <div className="flex items-center gap-1.5">
+                    <span className={foundIdentityConfirmed ? "text-emerald-500" : "text-slate-400"}>
+                      {foundIdentityConfirmed ? "●" : "○"}
+                    </span>
+                    <span>{t("chat.confirmations.identity")}: {foundIdentityConfirmed ? t("chat.confirmations.confirmed") : t("chat.confirmations.pending")}</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className={foundHandoverConfirmed ? "text-emerald-500" : "text-slate-400"}>
+                      {foundHandoverConfirmed ? "●" : "○"}
+                    </span>
+                    <span>{t("chat.confirmations.handover")}: {foundHandoverConfirmed ? t("chat.confirmations.confirmed") : t("chat.confirmations.pending")}</span>
+                  </div>
+                </div>
+              </div>
+
+              {!isResolved && (
+                <div className="flex gap-2 mt-1">
+                  <button
+                    onClick={() => confirmationMutation.mutate("item_identity_confirmed")}
+                    disabled={myIdentityConfirmed || confirmationMutation.isPending}
+                    className="flex-1 rounded-xl bg-surface border border-line text-ink hover:bg-slate-100 disabled:bg-slate-100 disabled:opacity-50 px-3 py-2 text-3xs font-semibold transition"
+                  >
+                    {myIdentityConfirmed ? `✓ ${t("chat.confirmations.identity")}` : t("chat.confirmations.btnConfirmIdentity")}
+                  </button>
+                  <button
+                    onClick={() => confirmationMutation.mutate("handover_completed")}
+                    disabled={myHandoverConfirmed || confirmationMutation.isPending}
+                    className="flex-1 rounded-xl bg-surface border border-line text-ink hover:bg-slate-100 disabled:bg-slate-100 disabled:opacity-50 px-3 py-2 text-3xs font-semibold transition"
+                  >
+                    {myHandoverConfirmed ? `✓ ${t("chat.confirmations.handover")}` : t("chat.confirmations.btnConfirmHandover")}
+                  </button>
+                </div>
+              )}
+
+              {isResolved && (
+                <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 text-3xs font-semibold rounded-xl p-2.5 text-center mt-1">
+                  🎉 {t("chat.confirmations.resolvedBanner")}
+                </div>
+              )}
+            </div>
+          </div>
+
           {/* Thread messages */}
           <div className="flex flex-col gap-2 p-4 min-h-[300px] max-h-[450px] overflow-y-auto">
             {activeMessages.map((msg) => {
@@ -192,13 +333,13 @@ export function ChatPage() {
               type="text"
               value={messageBody}
               onChange={(e) => setMessageBody(e.target.value)}
-              placeholder={t("chat.placeholder")}
+              placeholder={isResolved ? t("chat.confirmations.resolvedBanner") : t("chat.placeholder")}
               className="flex-1 rounded-full border border-line bg-slate-50 px-4 py-2 text-xs focus:border-accent focus:bg-white focus:outline-none transition"
-              disabled={sendMutation.isPending}
+              disabled={sendMutation.isPending || isResolved}
             />
             <button
               type="submit"
-              disabled={sendMutation.isPending || !messageBody.trim()}
+              disabled={sendMutation.isPending || isResolved || !messageBody.trim()}
               className="rounded-full bg-accent px-4 py-2 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50 transition"
             >
               {t("chat.send")}

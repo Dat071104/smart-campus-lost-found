@@ -9,6 +9,7 @@ from app.models.match import Match
 from app.models.conversation import Conversation
 from app.models.message import Message
 from app.models.notification import Notification
+from app.models.match_confirmation import MatchConfirmation
 
 __all__ = [
     "AuditLog",
@@ -22,4 +23,5 @@ __all__ = [
     "Conversation",
     "Message",
     "Notification",
+    "MatchConfirmation",
 ]
