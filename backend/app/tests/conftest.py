@@ -126,3 +126,9 @@ def clean_database() -> Generator[None, None, None]:
         session.execute(text("TRUNCATE TABLE audit_logs, reports, posts, background_jobs, users, matches, conversations, messages, notifications, post_images RESTART IDENTITY CASCADE"))
         session.commit()
 
+
+@pytest.fixture(autouse=True)
+def disable_semantic_matching_by_default(monkeypatch) -> None:
+    from app.core.config import get_settings
+    monkeypatch.setattr(get_settings(), "enable_semantic_matching", False)
+

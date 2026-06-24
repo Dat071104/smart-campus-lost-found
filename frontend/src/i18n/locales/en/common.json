@@ -290,7 +290,8 @@
       "location": "Location",
       "time": "Time Proximity",
       "keyword": "Keywords",
-      "identity": "Identity Details"
+      "identity": "Identity Details",
+      "semantic": "Semantic"
     }
   },
   "images": {

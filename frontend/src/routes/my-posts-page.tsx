@@ -246,7 +246,11 @@ function MatchCandidatesSection({ postId, token }: { postId: string; token: stri
                   </p>
                 )}
 
-                <div className="grid grid-cols-5 gap-1 pt-1 text-4xs text-slate-400 font-semibold text-center uppercase tracking-wider bg-slate-50/50 p-1.5 rounded-lg border border-line">
+                <div className={`grid gap-1 pt-1 text-4xs text-slate-400 font-semibold text-center uppercase tracking-wider bg-slate-50/50 p-1.5 rounded-lg border border-line ${
+                  c.score_breakdown_json.semantic_score !== undefined && c.score_breakdown_json.semantic_score !== null
+                    ? "grid-cols-6"
+                    : "grid-cols-5"
+                }`}>
                   <div>
                     <div className="text-slate-500">{t("matching.breakdown.category")}</div>
                     <div className="font-bold text-slate-700">{c.score_breakdown_json.category_score}%</div>
@@ -263,6 +267,12 @@ function MatchCandidatesSection({ postId, token }: { postId: string; token: stri
                     <div className="text-slate-500">{t("matching.breakdown.keyword")}</div>
                     <div className="font-bold text-slate-700">{c.score_breakdown_json.keyword_score}%</div>
                   </div>
+                  {c.score_breakdown_json.semantic_score !== undefined && c.score_breakdown_json.semantic_score !== null && (
+                    <div>
+                      <div className="text-slate-500">{t("matching.breakdown.semantic")}</div>
+                      <div className="font-bold text-slate-700">{c.score_breakdown_json.semantic_score}%</div>
+                    </div>
+                  )}
                   <div>
                     <div className="text-slate-500">{t("matching.breakdown.identity")}</div>
                     <div className="font-bold text-slate-700">

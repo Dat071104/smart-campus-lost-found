@@ -254,6 +254,16 @@ def publish_draft(
     post.description_public = description_public
     post.status = PostStatus.ACTIVE
 
+    # Generate and store embedding
+    try:
+        from app.services.embeddings import get_embedding_provider, get_post_embedding_text
+        provider = get_embedding_provider()
+        emb_text = get_post_embedding_text(post)
+        post.embedding = provider.generate_embedding(emb_text)
+    except Exception as e:
+        import logging
+        logging.getLogger(__name__).error(f"Failed to generate embedding for post {post.id}: {e}")
+
     db.add(post)
     db.commit()
     db.refresh(post)

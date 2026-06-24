@@ -290,7 +290,8 @@
       "location": "Địa điểm",
       "time": "Thời gian",
       "keyword": "Từ khóa",
-      "identity": "Nhận dạng"
+      "identity": "Nhận dạng",
+      "semantic": "Tương đồng AI"
     }
   },
   "images": {

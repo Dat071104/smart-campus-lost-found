@@ -9,6 +9,11 @@ from sqlalchemy.orm import Session
 from app.models.enums import PostStatus, PostType
 from app.models.post import Post
 from app.models.match_candidate import MatchCandidate
+from app.services.embeddings import (
+    EMBEDDING_DIMENSION,
+    get_embedding_provider,
+    get_post_embedding_text,
+)
 
 
 def normalize_str(s: str | None) -> str:
@@ -243,16 +248,54 @@ def calculate_identity_score(source: Post, candidate: Post) -> float:
     return 50.0
 
 
-def calculate_match_score(source: Post, candidate: Post) -> float:
+def calculate_semantic_score(source: Post, candidate: Post) -> float | None:
+    if source.embedding is None or candidate.embedding is None:
+        return None
+    try:
+        v1 = [float(x) for x in source.embedding]
+        v2 = [float(x) for x in candidate.embedding]
+        if len(v1) != EMBEDDING_DIMENSION or len(v2) != EMBEDDING_DIMENSION:
+            return None
+        dot = sum(a * b for a, b in zip(v1, v2))
+        return float(round(max(0.0, dot) * 100.0, 2))
+    except Exception:
+        return None
+
+
+def ensure_post_embedding(post: Post, db: Session | None = None) -> list[float] | None:
+    if post.embedding is not None:
+        return post.embedding
+    if post.status != PostStatus.ACTIVE:
+        return None
+    try:
+        provider = get_embedding_provider()
+        emb_text = get_post_embedding_text(post)
+        embedding = [float(value) for value in provider.generate_embedding(emb_text)]
+        if len(embedding) != EMBEDDING_DIMENSION:
+            return None
+        post.embedding = embedding
+        if db:
+            db.add(post)
+        return post.embedding
+    except Exception:
+        return None
+
+
+def calculate_match_score(source: Post, candidate: Post, semantic_score: float | None = None) -> float:
     cat = calculate_category_score(source, candidate)
     loc = calculate_location_score(source, candidate)
     t_score = calculate_time_score(source, candidate)
     kw = calculate_keyword_score(source, candidate)
     identity = calculate_identity_score(source, candidate)
 
-    total = cat * 0.3 + loc * 0.25 + t_score * 0.2 + kw * 0.15 + identity * 0.1
-    # Round to 2 decimal places
-    return round(total, 2)
+    if semantic_score is not None:
+        # Category weight 0.3, location 0.2, time 0.15, keyword 0.1, semantic 0.15, identity 0.1
+        total = cat * 0.3 + loc * 0.2 + t_score * 0.15 + kw * 0.1 + semantic_score * 0.15 + identity * 0.1
+    else:
+        # Fallback to Phase 06 rule-based matching weights
+        total = cat * 0.3 + loc * 0.25 + t_score * 0.2 + kw * 0.15 + identity * 0.1
+
+    return float(round(total, 2))
 
 
 def score_to_level(score: float) -> str:
@@ -289,7 +332,20 @@ class MatchingService:
             if not passes_hard_filters(source_post, cand):
                 continue
 
-            score = calculate_match_score(source_post, cand)
+            from app.core.config import get_settings
+            settings = get_settings()
+            semantic_score = None
+            if settings.enable_semantic_matching:
+                try:
+                    ensure_post_embedding(source_post, db)
+                    ensure_post_embedding(cand, db)
+                    semantic_score = calculate_semantic_score(source_post, cand)
+                except Exception as e:
+                    import logging
+                    logging.getLogger(__name__).exception("Error in semantic scoring:")
+                    semantic_score = None
+
+            score = calculate_match_score(source_post, cand, semantic_score)
             if score < 50.0:
                 # threshold policy: ignore / do not create candidate if < 50
                 continue
@@ -300,8 +356,10 @@ class MatchingService:
                 "location_score": calculate_location_score(source_post, cand),
                 "time_score": calculate_time_score(source_post, cand),
                 "keyword_score": calculate_keyword_score(source_post, cand),
-                "identity_score_if_available": calculate_identity_score(source_post, cand)
+                "identity_score_if_available": calculate_identity_score(source_post, cand),
             }
+            if semantic_score is not None:
+                breakdown["semantic_score"] = semantic_score
 
             # Idempotent write
             mc = db.query(MatchCandidate).filter(

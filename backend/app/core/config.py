@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     upload_dir: str = Field(default="uploads", alias="UPLOAD_DIR")
     max_image_size_bytes: int = Field(default=5242880, alias="MAX_IMAGE_SIZE_BYTES")  # 5 MiB
 
+    # Phase 10 - semantic matching
+    enable_semantic_matching: bool = Field(default=True, alias="ENABLE_SEMANTIC_MATCHING")
+
 
 
 @lru_cache

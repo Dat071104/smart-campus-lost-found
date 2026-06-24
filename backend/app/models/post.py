@@ -6,6 +6,7 @@ from uuid import UUID as UUIDValue
 from sqlalchemy import DateTime, Enum, ForeignKey, String, Text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+from pgvector.sqlalchemy import Vector
 
 from app.db.base_class import Base
 from app.models.enums import PostCategory, PostStatus, PostType, enum_values
@@ -61,6 +62,7 @@ class Post(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         default=PostStatus.DRAFT,
         index=True,
     )
+    embedding: Mapped[list[float] | None] = mapped_column(Vector(384), nullable=True)
 
     owner = relationship("User", back_populates="posts")
     reports = relationship("Report", back_populates="post")

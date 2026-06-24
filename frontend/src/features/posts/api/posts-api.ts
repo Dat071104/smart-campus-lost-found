@@ -191,6 +191,7 @@ export interface MatchCandidateResponse {
     time_score: number;
     keyword_score: number;
     identity_score_if_available: number;
+    semantic_score?: number | null;
   };
   system_status: string;
   user_action: string | null;
