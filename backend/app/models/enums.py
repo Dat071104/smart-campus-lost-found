@@ -64,3 +64,9 @@ class BackgroundJobStatus(str, Enum):
     PROCESSING = "processing"
     COMPLETED = "completed"
     FAILED = "failed"
+
+
+class ImageScope(str, Enum):
+    PUBLIC = "public"
+    PRIVATE = "private"
+    CHAT = "chat"

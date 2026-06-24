@@ -292,5 +292,13 @@
       "keyword": "Keywords",
       "identity": "Identity Details"
     }
+  },
+  "images": {
+    "uploadButton": "Attach image",
+    "uploading": "Uploading...",
+    "uploadSuccess": "Image uploaded.",
+    "uploadError": "Image upload failed.",
+    "invalidType": "Only JPEG, PNG, or WebP images are allowed.",
+    "tooLarge": "Image must be under 5 MB."
   }
 }

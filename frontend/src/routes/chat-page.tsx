@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -11,7 +11,10 @@ import {
   getMessages,
   getMatchConfirmations,
   submitMatchConfirmation,
+  uploadConversationImage,
+  getImageUrl,
 } from "../features/posts/api/posts-api";
+
 
 export function ChatPage() {
   const { t } = useTranslation();
@@ -20,6 +23,9 @@ export function ChatPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [messageBody, setMessageBody] = useState("");
+  const [imageUploadError, setImageUploadError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
 
   if (!isAuthenticated || !token || !currentUser) {
     return (
@@ -75,6 +81,36 @@ export function ChatPage() {
     },
   });
 
+  // Image upload mutation
+  const imageMutation = useMutation({
+    mutationFn: (file: File) => uploadConversationImage(conversationId!, file, token),
+    onSuccess: () => {
+      setImageUploadError(null);
+      queryClient.invalidateQueries({
+        queryKey: ["conversation-messages", conversationId, token],
+      });
+    },
+    onError: (err: any) => {
+      const code = err?.error_code;
+      if (code === "unsupported_image_type") {
+        setImageUploadError(t("images.invalidType"));
+      } else if (code === "image_too_large") {
+        setImageUploadError(t("images.tooLarge"));
+      } else {
+        setImageUploadError(t("images.uploadError"));
+      }
+    },
+  });
+
+  const handleImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setImageUploadError(null);
+    imageMutation.mutate(file);
+    // Reset input so same file can be re-selected
+    e.target.value = "";
+  };
+
   const handleSend = (e: React.FormEvent) => {
     e.preventDefault();
     if (!messageBody.trim()) return;
@@ -82,6 +118,7 @@ export function ChatPage() {
   };
 
   const activeMessages = polledMessages || conversation?.messages || [];
+
 
   // Fetch confirmations
   const { data: confirmationsStatus } = useQuery({
@@ -301,6 +338,35 @@ export function ChatPage() {
                 );
               }
 
+              if (msg.message_type === "image") {
+                const isMe = msg.sender_user_id === currentUser.id;
+                return (
+                  <div
+                    key={msg.id}
+                    className={`max-w-[80%] rounded-2xl overflow-hidden ${
+                      isMe ? "self-end" : "self-start"
+                    }`}
+                  >
+                    <img
+                      src={getImageUrl(msg.body)}
+                      alt=""
+                      className="max-w-full max-h-60 object-contain rounded-2xl border border-line"
+                      loading="lazy"
+                    />
+                    <span
+                      className={`block text-4xs mt-1 text-right ${
+                        isMe ? "text-slate-400" : "text-slate-400"
+                      }`}
+                    >
+                      {new Date(msg.created_at).toLocaleTimeString([], {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
+                    </span>
+                  </div>
+                );
+              }
+
               const isMe = msg.sender_user_id === currentUser.id;
               return (
                 <div
@@ -328,23 +394,48 @@ export function ChatPage() {
           </div>
 
           {/* Chat input */}
-          <form onSubmit={handleSend} className="flex gap-2 border-t border-line bg-surface p-3">
-            <input
-              type="text"
-              value={messageBody}
-              onChange={(e) => setMessageBody(e.target.value)}
-              placeholder={isResolved ? t("chat.confirmations.resolvedBanner") : t("chat.placeholder")}
-              className="flex-1 rounded-full border border-line bg-slate-50 px-4 py-2 text-xs focus:border-accent focus:bg-white focus:outline-none transition"
-              disabled={sendMutation.isPending || isResolved}
-            />
-            <button
-              type="submit"
-              disabled={sendMutation.isPending || isResolved || !messageBody.trim()}
-              className="rounded-full bg-accent px-4 py-2 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50 transition"
-            >
-              {t("chat.send")}
-            </button>
-          </form>
+          <div className="border-t border-line bg-surface">
+            {imageUploadError && (
+              <p className="px-4 pt-2 text-3xs text-red-500">{imageUploadError}</p>
+            )}
+            <form onSubmit={handleSend} className="flex gap-2 p-3">
+              {/* Hidden file input */}
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                className="hidden"
+                onChange={handleImageSelect}
+                disabled={imageMutation.isPending || isResolved}
+              />
+              {/* Image attach button */}
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={imageMutation.isPending || isResolved}
+                title={t("images.uploadButton")}
+                className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full border border-line bg-slate-100 text-slate-600 hover:bg-slate-200 disabled:opacity-40 transition"
+                aria-label={t("images.uploadButton")}
+              >
+                {imageMutation.isPending ? "⏳" : "📎"}
+              </button>
+              <input
+                type="text"
+                value={messageBody}
+                onChange={(e) => setMessageBody(e.target.value)}
+                placeholder={isResolved ? t("chat.confirmations.resolvedBanner") : t("chat.placeholder")}
+                className="flex-1 rounded-full border border-line bg-slate-50 px-4 py-2 text-xs focus:border-accent focus:bg-white focus:outline-none transition"
+                disabled={sendMutation.isPending || isResolved}
+              />
+              <button
+                type="submit"
+                disabled={sendMutation.isPending || isResolved || !messageBody.trim()}
+                className="rounded-full bg-accent px-4 py-2 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50 transition"
+              >
+                {t("chat.send")}
+              </button>
+            </form>
+          </div>
         </div>
       </section>
     );

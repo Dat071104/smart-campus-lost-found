@@ -1,4 +1,4 @@
-import { apiRequest } from "../../../lib/api-client";
+import { apiRequest, apiUpload } from "../../../lib/api-client";
 
 export type PostType = "lost" | "found";
 
@@ -361,3 +361,63 @@ export function submitMatchConfirmation(matchId: string, confirmationType: strin
     body: JSON.stringify({ confirmation_type: confirmationType }),
   });
 }
+
+// ---------------------------------------------------------------------------
+// Phase 09 – Image Upload
+// ---------------------------------------------------------------------------
+
+export interface ImageUploadResponse {
+  id: string;
+  scope: string;
+  content_type: string;
+  size_bytes: number;
+  created_at: string;
+  url: string;
+}
+
+/**
+ * Upload an image for a post. Scope: 'public' or 'private' (default: private).
+ * Uses multipart/form-data so no Content-Type header is set manually.
+ */
+export function uploadPostImage(
+  postId: string,
+  file: File,
+  scope: "public" | "private",
+  authToken: string
+): Promise<ImageUploadResponse> {
+  const formData = new FormData();
+  formData.append("file", file);
+  return apiUpload<ImageUploadResponse>(
+    `/api/v1/posts/${postId}/images?scope=${scope}`,
+    formData,
+    authToken
+  );
+}
+
+/**
+ * Upload an image to a conversation (creates an image message).
+ * Scope is always 'chat', enforced server-side.
+ */
+export function uploadConversationImage(
+  conversationId: string,
+  file: File,
+  authToken: string
+): Promise<ImageUploadResponse> {
+  const formData = new FormData();
+  formData.append("file", file);
+  return apiUpload<ImageUploadResponse>(
+    `/api/v1/conversations/${conversationId}/images`,
+    formData,
+    authToken
+  );
+}
+
+/**
+ * Returns the backend-mediated URL for retrieving an image.
+ * No raw path is exposed to the client.
+ */
+export function getImageUrl(imageId: string): string {
+  const apiBase = (import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000").replace(/\/$/, "");
+  return `${apiBase}/api/v1/images/${imageId}`;
+}
+

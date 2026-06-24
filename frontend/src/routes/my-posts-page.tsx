@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Navigate, useNavigate } from "react-router-dom";
 
 import { useAuth } from "../features/auth/auth-context";
-import { fetchMyPosts, resolvePost, fetchMatchCandidates, runMatchCandidates, startMatching } from "../features/posts/api/posts-api";
+import { fetchMyPosts, resolvePost, fetchMatchCandidates, runMatchCandidates, startMatching, uploadPostImage } from "../features/posts/api/posts-api";
 
 export function MyPostsPage() {
   const { t } = useTranslation();
@@ -129,13 +129,20 @@ export function MyPostsPage() {
 
               {/* Actions */}
               {post.status === "active" && (
-                <div className="pt-2 border-t border-line flex justify-end">
+                <div className="pt-2 border-t border-line flex items-center justify-between gap-2">
+                  <PostImageUploadButton postId={post.id} token={token} />
                   <button
                     onClick={() => handleResolve(post.id)}
                     className="rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white hover:opacity-90 transition"
                   >
                     {t("myPosts.markResolved")}
                   </button>
+                </div>
+              )}
+
+              {post.status === "draft" && (
+                <div className="pt-2 border-t border-line flex items-center justify-start">
+                  <PostImageUploadButton postId={post.id} token={token} />
                 </div>
               )}
 
@@ -286,6 +293,64 @@ function MatchCandidatesSection({ postId, token }: { postId: string; token: stri
             ))}
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * Minimal image upload button for post owner.
+ * Attaches a private image to a post (scope=private by default).
+ */
+function PostImageUploadButton({ postId, token }: { postId: string; token: string }) {
+  const { t } = useTranslation();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState(false);
+
+  const uploadMutation = useMutation({
+    mutationFn: (file: File) => uploadPostImage(postId, file, "private", token),
+    onSuccess: () => {
+      setError(null);
+      setSuccess(true);
+      setTimeout(() => setSuccess(false), 2000);
+    },
+    onError: (err: any) => {
+      const code = err?.error_code;
+      if (code === "unsupported_image_type") setError(t("images.invalidType"));
+      else if (code === "image_too_large") setError(t("images.tooLarge"));
+      else setError(t("images.uploadError"));
+    },
+  });
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setError(null);
+    uploadMutation.mutate(file);
+    e.target.value = "";
+  };
+
+  return (
+    <div className="flex items-center gap-2">
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        className="hidden"
+        onChange={handleFileChange}
+      />
+      <button
+        type="button"
+        onClick={() => fileInputRef.current?.click()}
+        disabled={uploadMutation.isPending}
+        title={t("images.uploadButton")}
+        className="flex items-center gap-1.5 rounded-lg border border-line bg-slate-50 px-3 py-1.5 text-3xs font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-50 transition"
+      >
+        {uploadMutation.isPending ? "⏳" : "📎"}
+        <span>{uploadMutation.isPending ? t("images.uploading") : t("images.uploadButton")}</span>
+      </button>
+      {success && <span className="text-3xs text-emerald-500">{t("images.uploadSuccess")}</span>}
+      {error && <span className="text-3xs text-red-500">{error}</span>}
     </div>
   );
 }

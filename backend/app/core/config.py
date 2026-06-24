@@ -27,6 +27,11 @@ class Settings(BaseSettings):
     jwt_algorithm: str = Field(default="HS256", alias="JWT_ALGORITHM")
     access_token_expire_minutes: int = Field(default=60, alias="ACCESS_TOKEN_EXPIRE_MINUTES")
 
+    # Phase 09 – image upload
+    upload_dir: str = Field(default="uploads", alias="UPLOAD_DIR")
+    max_image_size_bytes: int = Field(default=5242880, alias="MAX_IMAGE_SIZE_BYTES")  # 5 MiB
+
+
 
 @lru_cache
 def get_settings() -> Settings:

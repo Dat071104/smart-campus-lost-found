@@ -292,5 +292,13 @@
       "keyword": "Từ khóa",
       "identity": "Nhận dạng"
     }
+  },
+  "images": {
+    "uploadButton": "Đính kèm ảnh",
+    "uploading": "Đang tải lên...",
+    "uploadSuccess": "Tải ảnh thành công.",
+    "uploadError": "Tải ảnh thất bại.",
+    "invalidType": "Chỉ chấp nhận ảnh JPEG, PNG hoặc WebP.",
+    "tooLarge": "Ảnh phải nhỏ hơn 5 MB."
   }
 }
