@@ -1,0 +1,21 @@
+# Phase 11C template only. Do not commit outputs or checkpoints.
+model_name_or_path: Qwen/Qwen2.5-7B-Instruct
+stage: sft
+do_train: false
+finetuning_type: lora
+quantization_bit: 4
+dataset: REPLACE_WITH_PATCH_B_JSONL
+template: qwen
+cutoff_len: 1024
+learning_rate: 0.0001
+num_train_epochs: 2.0
+lora_rank: 8
+lora_alpha: 16
+lora_dropout: 0.05
+per_device_train_batch_size: 2
+gradient_accumulation_steps: 8
+output_dir: REPLACE_WITH_OUTPUT_DIR_OUTSIDE_REPO
+save_strategy: epoch
+eval_strategy: steps
+eval_steps: 100
+logging_steps: 10
