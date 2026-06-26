@@ -125,6 +125,31 @@ def sanitize_text(text: str | None) -> str | None:
 
     return text
 
+
+def contains_raw_pii(text: str | None) -> bool:
+    """Checks if the text contains any unmasked PII (phone, student_id, citizen_id, email, license_plate)."""
+    if not text:
+        return False
+    # Check Phone Number
+    if re.search(r'(?:\+84|84|0)[35789](?:[-.\s]?\d){8}\b', text):
+        return True
+    # Check Student ID
+    if re.search(r'\b[1-9](?:[-.\s]?\d){7}\b|\b[1-9](?:[-.\s]?\d){9}\b', text):
+        return True
+    # Check Citizen ID
+    if re.search(r'\b\d(?:[-.\s]?\d){11}\b', text):
+        return True
+    # Check Email
+    for match in re.finditer(r'\b([A-Za-z0-9._%+\-*]+)@([A-Za-z0-9.\-*]+\.[A-Za-z]{2,})\b', text):
+        local_part = match.group(1)
+        if "*" not in local_part:
+            return True
+    # Check License Plate
+    if re.search(r'\b(\d{2}[-.\s]?[A-Z][A-Z0-9]?[-.\s]?)(\d{2,3})([-.\s]?)(\d{2})\b', text):
+        return True
+    return False
+
+
 def build_public_preview(
     post_type: str,
     category: str,
@@ -164,6 +189,27 @@ def build_public_preview(
 
     # Sanitize location
     sanitized_loc = sanitize_text(location_text)
+
+    # Optional AI Rewrite flow
+    try:
+        from app.services.local_ai import local_ai_gateway
+        if local_ai_gateway.is_available() and sanitized_desc:
+            ai_rewritten = local_ai_gateway.rewrite_public_post(
+                input_text=sanitized_desc,
+                locale=locale,
+                category=category,
+            )
+            if ai_rewritten:
+                # 1. Regex post-check
+                if not contains_raw_pii(ai_rewritten):
+                    # 2. Soft PII check
+                    soft_pii_res = local_ai_gateway.detect_soft_pii(ai_rewritten, locale)
+                    if soft_pii_res and not soft_pii_res.get("contains_pii", False):
+                        sanitized_desc = ai_rewritten
+    except Exception as e:
+        # Gracefully handle any unexpected errors by falling back to the deterministic sanitized text
+        import logging
+        logging.getLogger(__name__).error(f"Error during AI sanitization: {e}")
 
     # Build title
     if sanitized_loc:

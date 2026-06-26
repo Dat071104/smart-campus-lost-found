@@ -153,10 +153,28 @@ def create_draft(
         description_private_parts.append("[PRIVATE INFO] " + payload.private_identifying_info)
     combined_description_private = "\n\n".join(description_private_parts) if description_private_parts else None
 
+    # Optional AI category suggestion if user selected OTHER
+    category_to_use = payload.category
+    if payload.category == PostCategory.OTHER:
+        try:
+            from app.core.config import get_settings
+            settings = get_settings()
+            if settings.use_local_ai:
+                from app.services.local_ai import local_ai_gateway
+                suggested = local_ai_gateway.suggest_category(
+                    input_text=payload.description or "",
+                    locale=_get_request_locale(current_user)
+                )
+                if suggested:
+                    category_to_use = PostCategory(suggested)
+        except Exception as e:
+            import logging
+            logging.getLogger(__name__).error(f"Error during AI category suggestion: {e}")
+
     post = Post(
         owner_user_id=current_user.id,
         post_type=payload.post_type,
-        category=payload.category,
+        category=category_to_use,
         title_public="",
         description_public=None,
         description_private=combined_description_private,

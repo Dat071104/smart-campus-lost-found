@@ -34,6 +34,13 @@ class Settings(BaseSettings):
     # Phase 10 - semantic matching
     enable_semantic_matching: bool = Field(default=True, alias="ENABLE_SEMANTIC_MATCHING")
 
+    # Phase 11A - Local AI
+    use_local_ai: bool = Field(default=False, alias="USE_LOCAL_AI")
+    local_ai_provider: str = Field(default="ollama", alias="LOCAL_AI_PROVIDER")
+    local_ai_model: str = Field(default="qwen2.5:7b", alias="LOCAL_AI_MODEL")
+    local_ai_timeout: float = Field(default=5.0, alias="LOCAL_AI_TIMEOUT")
+    local_ai_url: str = Field(default="http://localhost:11434", alias="LOCAL_AI_URL")
+
 
 
 @lru_cache
