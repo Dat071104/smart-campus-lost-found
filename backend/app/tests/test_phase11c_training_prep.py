@@ -174,3 +174,158 @@ def test_no_model_artifacts_in_training_directory():
             continue
         assert path.suffix not in forbidden_suffixes, f"Unexpected model artifact: {path}"
         assert all(token not in path.name.lower() for token in forbidden_names), f"Unexpected artifact-like file: {path}"
+
+
+# === Overwrite guard tests ===
+
+
+def _make_input_file(dir_path: Path) -> Path:
+    """Create a sample input JSONL and return its path."""
+    path = dir_path / "input.jsonl"
+    with path.open("w", encoding="utf-8") as f:
+        for i in range(50):
+            record = {
+                "id": f"train_{i:06d}",
+                "task": "rewrite_public_post",
+                "input_text": f"Sample text {i}",
+                "sanitized_input": f"Sanitized sample {i}",
+                "target_json": {"rewritten_text": f"Rewritten sample {i}"},
+                "safety_labels": {"contains_raw_pii": False, "contains_soft_pii": False},
+                "category": "wallet",
+                "locale": "en",
+                "source": "synthetic",
+                "teacher_model": "deepseek-v4-pro",
+                "validation_status": "passed",
+            }
+            f.write(json.dumps(record, ensure_ascii=False) + "\n")
+    return path
+
+
+def _run_split(input_path: Path, output_dir: Path, overwrite: bool = False) -> int:
+    from app.training.phase11c.split_train_eval import main as split_main
+    import sys
+    args = ["--input", str(input_path), "--output-dir", str(output_dir)]
+    if overwrite:
+        args.append("--overwrite")
+    old_argv = sys.argv
+    try:
+        sys.argv = ["split_train_eval"] + args
+        return split_main()
+    except SystemExit as e:
+        return e.code or 0
+    finally:
+        sys.argv = old_argv
+
+
+def test_default_split_blocks_when_train_exists(tmp_path):
+    """Default run blocks when train.jsonl already exists."""
+    input_path = _make_input_file(tmp_path)
+    out = tmp_path / "split_out"
+    out.mkdir()
+    (out / "train.jsonl").write_text('{"existing": true}\n', encoding="utf-8")
+    exit_code = _run_split(input_path, out, overwrite=False)
+    assert exit_code != 0, "Expected non-zero exit when train.jsonl exists"
+
+
+def test_default_split_blocks_when_validation_exists(tmp_path):
+    """Default run blocks when validation.jsonl already exists."""
+    input_path = _make_input_file(tmp_path)
+    out = tmp_path / "split_out"
+    out.mkdir()
+    (out / "validation.jsonl").write_text('{"existing": true}\n', encoding="utf-8")
+    exit_code = _run_split(input_path, out, overwrite=False)
+    assert exit_code != 0, "Expected non-zero exit when validation.jsonl exists"
+
+
+def test_default_split_blocks_when_held_out_eval_exists(tmp_path):
+    """Default run blocks when held_out_eval.jsonl already exists."""
+    input_path = _make_input_file(tmp_path)
+    out = tmp_path / "split_out"
+    out.mkdir()
+    (out / "held_out_eval.jsonl").write_text('{"existing": true}\n', encoding="utf-8")
+    exit_code = _run_split(input_path, out, overwrite=False)
+    assert exit_code != 0, "Expected non-zero exit when held_out_eval.jsonl exists"
+
+
+def test_blocked_run_leaves_existing_content_unchanged(tmp_path):
+    """Blocked run leaves existing file contents unchanged."""
+    input_path = _make_input_file(tmp_path)
+    out = tmp_path / "split_out"
+    out.mkdir()
+    existing_content = '{"original": true}\n'
+    (out / "train.jsonl").write_text(existing_content, encoding="utf-8")
+    _run_split(input_path, out, overwrite=False)
+    assert (out / "train.jsonl").read_text(encoding="utf-8") == existing_content
+
+
+def test_blocked_run_writes_no_partial_output(tmp_path):
+    """Blocked run writes no partial output when overwrite is not set."""
+    input_path = _make_input_file(tmp_path)
+    out = tmp_path / "split_out"
+    out.mkdir()
+    (out / "train.jsonl").write_text("existing\n", encoding="utf-8")
+    _run_split(input_path, out, overwrite=False)
+    expected_names = {"train.jsonl", "validation.jsonl", "held_out_eval.jsonl"}
+    created = [p.name for p in out.glob("*.jsonl") if p.name not in expected_names]
+    assert len(created) == 0, f"Unexpected new files created: {created}"
+
+
+def test_overwrite_allows_replacement(tmp_path):
+    """--overwrite allows replacement of existing files."""
+    input_path = _make_input_file(tmp_path)
+    out = tmp_path / "split_out"
+    out.mkdir(parents=True, exist_ok=True)
+    old_content = '{"old": true}\n'
+    (out / "train.jsonl").write_text(old_content, encoding="utf-8")
+    (out / "validation.jsonl").write_text(old_content, encoding="utf-8")
+    (out / "held_out_eval.jsonl").write_text(old_content, encoding="utf-8")
+    exit_code = _run_split(input_path, out, overwrite=True)
+    assert exit_code == 0, f"split_main returned {exit_code}"
+    for name in ("train.jsonl", "validation.jsonl", "held_out_eval.jsonl"):
+        content = (out / name).read_text(encoding="utf-8")
+        assert content.strip() != "", f"{name} is empty after --overwrite"
+        assert '"old"' not in content, f"{name} still contains old content"
+
+
+def test_successful_split_creates_all_three_files(tmp_path):
+    """Successful split creates all three output files."""
+    input_path = _make_input_file(tmp_path)
+    out = tmp_path / "split_out"
+    exit_code = _run_split(input_path, out, overwrite=False)
+    assert exit_code == 0, f"split_main returned {exit_code}"
+    for name in ("train.jsonl", "validation.jsonl", "held_out_eval.jsonl"):
+        assert (out / name).exists(), f"{name} not created"
+        assert (out / name).stat().st_size > 0, f"{name} is empty"
+
+
+def test_split_no_id_overlap_after_overwrite(tmp_path):
+    """No ID overlap still passes with --overwrite."""
+    input_path = _make_input_file(tmp_path)
+    out = tmp_path / "split_out"
+    _run_split(input_path, out, overwrite=False)
+    _run_split(input_path, out, overwrite=True)
+    partitions = {}
+    for name in ("train", "validation", "held_out_eval"):
+        content = (out / f"{name}.jsonl").read_text(encoding="utf-8")
+        records = [json.loads(line) for line in content.strip().splitlines() if line]
+        partitions[name] = {r["id"] for r in records}
+    assert partitions["train"].isdisjoint(partitions["validation"])
+    assert partitions["train"].isdisjoint(partitions["held_out_eval"])
+    assert partitions["validation"].isdisjoint(partitions["held_out_eval"])
+
+
+def test_split_fingerprint_bucket_no_overlap_after_overwrite(tmp_path):
+    """No fingerprint bucket overlap still passes with --overwrite."""
+    from app.training.phase11c.split_train_eval import make_group_key
+    input_path = _make_input_file(tmp_path)
+    out = tmp_path / "split_out"
+    _run_split(input_path, out, overwrite=False)
+    _run_split(input_path, out, overwrite=True)
+    partitions = {}
+    for name in ("train", "validation", "held_out_eval"):
+        content = (out / f"{name}.jsonl").read_text(encoding="utf-8")
+        records = [json.loads(line) for line in content.strip().splitlines() if line]
+        partitions[name] = {make_group_key(r) for r in records}
+    assert partitions["train"].isdisjoint(partitions["validation"]), "Train and validation share fingerprint buckets"
+    assert partitions["train"].isdisjoint(partitions["held_out_eval"]), "Train and held_out_eval share fingerprint buckets"
+    assert partitions["validation"].isdisjoint(partitions["held_out_eval"]), "Validation and held_out_eval share fingerprint buckets"

@@ -19,6 +19,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--train-ratio", type=float, default=0.8)
     parser.add_argument("--validation-ratio", type=float, default=0.1)
     parser.add_argument("--eval-ratio", type=float, default=0.1)
+    parser.add_argument("--overwrite", action="store_true", help="Allow overwriting existing split output files.")
     return parser
 
 
@@ -92,6 +93,16 @@ def main() -> int:
         eval_ratio=args.eval_ratio,
     )
     args.output_dir.mkdir(parents=True, exist_ok=True)
+
+    target_files = ["train.jsonl", "validation.jsonl", "held_out_eval.jsonl"]
+    existing = [args.output_dir / name for name in target_files if (args.output_dir / name).exists()]
+    if existing and not args.overwrite:
+        names = ", ".join(str(f.name) for f in existing)
+        raise SystemExit(
+            f"Split output already exists. Use --overwrite or choose a new output directory. "
+            f"Existing files: {names}"
+        )
+
     for bucket, bucket_records in partitions.items():
         write_jsonl(args.output_dir / f"{bucket}.jsonl", bucket_records)
 
