@@ -26,7 +26,7 @@ from app.schemas.post import (
     ReportResponse,
 )
 from app.schemas.matching import MatchCandidateResponse, MatchCandidateRunResponse
-from app.services.sanitizer import build_public_preview
+from app.services.sanitizer import build_public_preview, sanitize_text
 from app.services.matching import MatchingService
 
 
@@ -161,12 +161,14 @@ def create_draft(
             settings = get_settings()
             if settings.use_local_ai:
                 from app.services.local_ai import local_ai_gateway
-                suggested = local_ai_gateway.suggest_category(
-                    input_text=payload.description or "",
-                    locale=_get_request_locale(current_user)
-                )
-                if suggested:
-                    category_to_use = PostCategory(suggested)
+                sanitized_description = sanitize_text(payload.description)
+                if sanitized_description:
+                    suggested = local_ai_gateway.suggest_category(
+                        input_text=sanitized_description,
+                        locale=_get_request_locale(current_user)
+                    )
+                    if suggested:
+                        category_to_use = PostCategory(suggested)
         except Exception as e:
             import logging
             logging.getLogger(__name__).error(f"Error during AI category suggestion: {e}")

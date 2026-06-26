@@ -1,14 +1,25 @@
 import pytest
 from unittest.mock import patch
-from fastapi.testclient import TestClient
-from app.main import app
+from sqlalchemy.orm import Session
 from app.core.config import get_settings
+from app.core.security import create_access_token, hash_password
+from app.models.user import User
 from app.services.sanitizer import build_public_preview, sanitize_text, contains_raw_pii
 from app.services.local_ai import local_ai_gateway
-from app.models.enums import PostCategory
+from app.models.enums import Locale, UserRole
 
-client = TestClient(app)
 
+def _build_auth_headers(db_session: Session, email: str = "user1@example.edu") -> dict:
+    user = User(
+        email=email,
+        password_hash=hash_password("Password123!"),
+        role=UserRole.USER,
+        locale=Locale.VI,
+    )
+    db_session.add(user)
+    db_session.commit()
+    token = create_access_token(user_id=user.id, role=user.role)
+    return {"Authorization": f"Bearer {token}"}
 
 def test_app_works_with_use_local_ai_false(monkeypatch):
     settings = get_settings()
@@ -151,9 +162,10 @@ def test_regex_pre_mask_runs_before_ai(monkeypatch):
         assert called_with_text == "Contact 093 *** **32"
 
 
-def test_suggest_category_works_under_local_ai(client, auth_headers, monkeypatch):
+def test_suggest_category_works_under_local_ai(client, db_session, monkeypatch):
     settings = get_settings()
     monkeypatch.setattr(settings, "use_local_ai", True)
+    auth_headers = _build_auth_headers(db_session)
 
     with patch.object(local_ai_gateway, "health_check", return_value=True), \
          patch.object(local_ai_gateway, "suggest_category", return_value="phone") as mock_suggest:
@@ -173,9 +185,56 @@ def test_suggest_category_works_under_local_ai(client, auth_headers, monkeypatch
         mock_suggest.assert_called_once()
 
 
-def test_suggest_category_failure_does_not_block_creation(client, auth_headers, monkeypatch):
+def test_suggest_category_receives_sanitized_description_only(client, db_session, monkeypatch):
     settings = get_settings()
     monkeypatch.setattr(settings, "use_local_ai", True)
+    auth_headers = _build_auth_headers(db_session)
+
+    captured_input = None
+    raw_description = (
+        "Toi mat vi, goi 0938123432, email nguyenvana@student.edu.vn, "
+        "MSSV 2251120345, CCCD 079203004525, bien so 59A1-12345"
+    )
+    expected_sanitized = sanitize_text(raw_description)
+
+    def mock_suggest(input_text, locale):
+        nonlocal captured_input
+        captured_input = input_text
+        return "wallet"
+
+    with patch.object(local_ai_gateway, "health_check", return_value=True), \
+         patch.object(local_ai_gateway, "suggest_category", side_effect=mock_suggest):
+
+        payload = {
+            "post_type": "lost",
+            "category": "other",
+            "description": raw_description,
+            "location_text": "Stadium",
+            "private_identifying_info": "Secret owner note 0901234567",
+            "raw_form_json_private": {"student_id": "2251120345"},
+        }
+        response = client.post("/api/v1/posts/drafts", json=payload, headers=auth_headers)
+        assert response.status_code == 201
+        data = response.json()
+
+        assert data["category"] == "wallet"
+        assert captured_input == expected_sanitized
+        assert "0938123432" not in captured_input
+        assert "nguyenvana@student.edu.vn" not in captured_input
+        assert "2251120345" not in captured_input
+        assert "079203004525" not in captured_input
+        assert "59A1-12345" not in captured_input
+        assert "093 *** **32" in captured_input
+        assert "n***a@student.edu.vn" in captured_input
+        assert "225****345" in captured_input
+        assert "079******525" in captured_input
+        assert "59A1-***45" in captured_input
+
+
+def test_suggest_category_failure_does_not_block_creation(client, db_session, monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "use_local_ai", True)
+    auth_headers = _build_auth_headers(db_session)
 
     with patch.object(local_ai_gateway, "health_check", return_value=True), \
          patch.object(local_ai_gateway, "suggest_category", side_effect=Exception("Ollama down")) as mock_suggest:
@@ -194,9 +253,48 @@ def test_suggest_category_failure_does_not_block_creation(client, auth_headers, 
         mock_suggest.assert_called_once()
 
 
-def test_no_private_fields_leaked_in_public_endpoints(client, auth_headers, monkeypatch):
+def test_suggest_category_failure_with_raw_pii_still_uses_sanitized_input(client, db_session, monkeypatch):
     settings = get_settings()
     monkeypatch.setattr(settings, "use_local_ai", True)
+    auth_headers = _build_auth_headers(db_session)
+
+    captured_input = None
+    raw_description = (
+        "Toi mat vi, goi 0938123432, email nguyenvana@student.edu.vn, "
+        "MSSV 2251120345, CCCD 079203004525, bien so 59A1-12345"
+    )
+
+    def mock_suggest(input_text, locale):
+        nonlocal captured_input
+        captured_input = input_text
+        raise Exception("Ollama down")
+
+    with patch.object(local_ai_gateway, "health_check", return_value=True), \
+         patch.object(local_ai_gateway, "suggest_category", side_effect=mock_suggest):
+
+        payload = {
+            "post_type": "lost",
+            "category": "other",
+            "description": raw_description,
+            "location_text": "Stadium",
+        }
+        response = client.post("/api/v1/posts/drafts", json=payload, headers=auth_headers)
+        assert response.status_code == 201
+        data = response.json()
+
+        assert data["category"] == "other"
+        assert captured_input == sanitize_text(raw_description)
+        assert "0938123432" not in captured_input
+        assert "nguyenvana@student.edu.vn" not in captured_input
+        assert "2251120345" not in captured_input
+        assert "079203004525" not in captured_input
+        assert "59A1-12345" not in captured_input
+
+
+def test_no_private_fields_leaked_in_public_endpoints(client, db_session, monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "use_local_ai", True)
+    auth_headers = _build_auth_headers(db_session)
 
     with patch.object(local_ai_gateway, "health_check", return_value=True), \
          patch.object(local_ai_gateway, "rewrite_public_post", return_value="Clean rewritten description"), \
