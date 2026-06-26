@@ -45,7 +45,21 @@ Chung minh ung dung co the xu ly lost & found an toan ma khong can chinh tay DB 
 4. Admin restore post.
 5. Audit log ghi nhan hanh dong.
 
-## Scenario 5 - VI/EN switch
+## Scenario 5 (future) — Image PII warning and redaction (Phase 12B/13)
+
+1. User uploads a photo of a found student card.
+2. System detects `category=student_card` and shows privacy warning.
+3. User chooses "Create redacted public copy."
+4. User previews image, draws rectangles over student name and ID, confirms.
+5. Backend generates redacted derivative with opaque black rectangles.
+6. Public feed shows redacted image. Original stays private.
+7. In chat, participants can still view the original for verification.
+8. Unauthenticated user trying to access original image gets 403.
+
+**Note**: This scenario is for the future image redaction phase.
+It is not required for the current MVP demo.
+
+## Scenario 6 — VI/EN switch
 
 1. Doi locale sang `en`.
 2. Chay qua shell/feed/form/chat co ban.

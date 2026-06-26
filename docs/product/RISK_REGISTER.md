@@ -9,3 +9,5 @@
 | PR-005 | Medium | Medium | Localization | UI shell hardcode text gay debt song ngu | i18n policy + smoke checks | Frontend |
 | PR-006 | Medium | Low | Storage | Anh nhay cam bi public nham | Privacy scope, MIME/size validation, default private mode | Backend |
 | PR-007 | Medium | Medium | Admin | Report moderation thieu audit trail | Audit log, admin guard, reported-conversation rule | Backend/Admin |
+| PR-008 | High | Medium | Privacy | Image upload chua PII trong pixel (student card, CCCD, wallet photo) | Image privacy warning, redaction flow, post-check policy | Backend/Frontend |
+| PR-009 | Medium | Medium | Image | OCR redaction box misaligned hoac bo sot vung nhay cam | User preview + confirm before publish; redaction la assist, khong phai source of truth | Backend |
