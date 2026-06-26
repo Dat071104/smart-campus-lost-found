@@ -47,6 +47,8 @@ def test_deterministic_sanitizer_works_unchanged():
     assert sanitize_text("079203004525") == "079******525"
     assert sanitize_text("nguyenvana@student.edu.vn") == "n***a@student.edu.vn"
     assert sanitize_text("59A1-12345") == "59A1-***45"
+    assert sanitize_text("nguyen van an") == "n**** v**** a"
+    assert sanitize_text("toi gap nguyen van an o san bong") == "toi gap n**** v**** a o san bong"
 
 
 def test_contains_raw_pii_checks():
@@ -141,6 +143,8 @@ def test_regex_pre_mask_runs_before_ai(monkeypatch):
     monkeypatch.setattr(settings, "use_local_ai", True)
 
     called_with_text = None
+    raw_description = "toi gap nguyen van an o san bong. Contact 0938123432"
+    expected_sanitized = "toi gap n**** v**** a o san bong. Contact 093 *** **32"
 
     def mock_rewrite(input_text, locale, category):
         nonlocal called_with_text
@@ -154,12 +158,14 @@ def test_regex_pre_mask_runs_before_ai(monkeypatch):
         build_public_preview(
             post_type="lost",
             category="phone",
-            description_private="Contact 0938123432",
+            description_private=raw_description,
             location_text="Library",
             locale="vi",
         )
         # Verify the AI was called with the pre-masked/sanitized text, not raw PII!
-        assert called_with_text == "Contact 093 *** **32"
+        assert called_with_text == expected_sanitized
+        assert "nguyen van an" not in called_with_text
+        assert "0938123432" not in called_with_text
 
 
 def test_suggest_category_works_under_local_ai(client, db_session, monkeypatch):
@@ -192,7 +198,7 @@ def test_suggest_category_receives_sanitized_description_only(client, db_session
 
     captured_input = None
     raw_description = (
-        "Toi mat vi, goi 0938123432, email nguyenvana@student.edu.vn, "
+        "Toi gap nguyen van an o san bong, goi 0938123432, email nguyenvana@student.edu.vn, "
         "MSSV 2251120345, CCCD 079203004525, bien so 59A1-12345"
     )
     expected_sanitized = sanitize_text(raw_description)
@@ -219,11 +225,13 @@ def test_suggest_category_receives_sanitized_description_only(client, db_session
 
         assert data["category"] == "wallet"
         assert captured_input == expected_sanitized
+        assert "nguyen van an" not in captured_input
         assert "0938123432" not in captured_input
         assert "nguyenvana@student.edu.vn" not in captured_input
         assert "2251120345" not in captured_input
         assert "079203004525" not in captured_input
         assert "59A1-12345" not in captured_input
+        assert "n**** v**** a" in captured_input
         assert "093 *** **32" in captured_input
         assert "n***a@student.edu.vn" in captured_input
         assert "225****345" in captured_input

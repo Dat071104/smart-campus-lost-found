@@ -184,6 +184,26 @@ SANITIZE_TEXT_TESTS = [
         "Gui email qua test.user@gmail.com, MSSV 18120345.",
         "Gui email qua t***r@gmail.com, MSSV 18****45.",
     ),
+    (
+        "nguyen van an",
+        "n**** v**** a",
+    ),
+    (
+        "tran thi binh",
+        "t**** t**** b****",
+    ),
+    (
+        "le minh khang",
+        "l m**** k****",
+    ),
+    (
+        "toi gap nguyen van an o san bong",
+        "toi gap n**** v**** a o san bong",
+    ),
+    (
+        "the cua tran thi binh roi o thu vien",
+        "the cua t**** t**** b**** roi o thu vien",
+    ),
 ]
 
 
@@ -242,3 +262,16 @@ def test_build_public_preview():
     assert "Nguy\u1ec5n V\u0103n An" not in title
     assert location_public is not None
     assert "Nguy\u1ec5n V\u0103n An" not in location_public
+
+    title, desc, location_public = build_public_preview(
+        post_type="lost",
+        category="wallet",
+        description_private="toi gap nguyen van an o san bong",
+        location_text="the cua tran thi binh roi o thu vien",
+        locale="vi",
+    )
+    assert "nguyen van an" not in desc
+    assert "tran thi binh" not in title.lower()
+    assert "tran thi binh" not in (location_public or "")
+    assert "n**** v**** a" in desc
+    assert "t**** t**** b****" in title.lower()

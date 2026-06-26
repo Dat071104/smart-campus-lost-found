@@ -15,6 +15,35 @@ IGNORE_PHRASES = {
     "bàn phím", "siêu thị", "căn tin", "báo cáo", "bao cao"
 }
 
+LOWERCASE_NAME_LETTERS = (
+    "a-zàáâãèéêìíòóôõùúăđĩũơưạảấầẩẫậ"
+    "ắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộ"
+    "ớờởỡợụủứừửữựỳýỷỹ"
+)
+LOWERCASE_VIETNAMESE_SURNAMES = (
+    "nguyen", "nguyễn", "tran", "trần", "le", "lê", "pham", "phạm",
+    "phan", "huynh", "huỳnh", "hoang", "hoàng", "vu", "vũ", "vo", "võ",
+    "dang", "đặng", "bui", "bùi", "do", "đỗ", "ho", "hồ", "ngo", "ngô",
+    "duong", "dương", "ly", "lý"
+)
+LOWERCASE_VIETNAMESE_MIDDLE_TOKENS = (
+    "van", "văn", "thi", "thị", "ngoc", "ngọc", "minh", "duc", "đức",
+    "hoang", "hoàng", "quoc", "quốc", "thanh", "huu", "hữu", "xuan", "xuân",
+    "kim", "anh", "gia", "nhat", "nhật", "tuan", "tuấn", "khanh", "thu",
+    "thư", "phuong", "phương", "hong", "hồng", "my", "mỹ", "hai", "nam"
+)
+
+
+def _build_choice_pattern(values: tuple[str, ...]) -> str:
+    return "|".join(sorted((re.escape(value) for value in values), key=len, reverse=True))
+
+
+LOWERCASE_SURNAME_PATTERN = _build_choice_pattern(LOWERCASE_VIETNAMESE_SURNAMES)
+LOWERCASE_MIDDLE_PATTERN = _build_choice_pattern(LOWERCASE_VIETNAMESE_MIDDLE_TOKENS)
+LOWERCASE_FULL_NAME_PATTERN = re.compile(
+    rf"(?<![\w*])(?:{LOWERCASE_SURNAME_PATTERN})(?:\s+(?:{LOWERCASE_MIDDLE_PATTERN})){{0,2}}\s+[{LOWERCASE_NAME_LETTERS}]+(?![\w*])"
+)
+
 def mask_phone(text: str) -> str:
     """Mask Vietnamese phone numbers (e.g. 0938123432 -> 093 *** **32)"""
     def repl(match):
@@ -122,6 +151,7 @@ def sanitize_text(text: str | None) -> str | None:
         return mask_basic_full_name(val)
 
     text = re.sub(name_pattern, name_repl, text)
+    text = LOWERCASE_FULL_NAME_PATTERN.sub(name_repl, text)
 
     return text
 

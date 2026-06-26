@@ -8,6 +8,8 @@ from app.models.post import Post
 RAW_NAME = "Nguy\u1ec5n V\u0103n An"
 RAW_PHONE = "0938123432"
 RAW_LOCATION = "Gap Nguy\u1ec5n V\u0103n An tai 0938123432"
+RAW_LOWERCASE_NAME = "nguyen van an"
+RAW_LOWERCASE_LOCATION = "the cua tran thi binh roi o thu vien"
 
 VALID_DRAFT_PAYLOAD = {
     "post_type": "lost",
@@ -120,6 +122,27 @@ class TestPhase4Endpoints:
         assert detail_data["title_public"] == ""
         assert detail_data["description_public"] is None
         assert detail_data["location_text"] == RAW_LOCATION
+
+    def test_preview_masks_lowercase_full_names_in_public_fields(self, client, auth_headers):
+        payload = {
+            **VALID_DRAFT_PAYLOAD,
+            "description": "toi gap nguyen van an o san bong",
+            "location_text": RAW_LOWERCASE_LOCATION,
+        }
+
+        create_response = client.post("/api/v1/posts/drafts", json=payload, headers=auth_headers)
+        assert create_response.status_code == 201
+        draft_id = create_response.json()["id"]
+
+        preview_response = self._preview(client, draft_id, auth_headers)
+        assert preview_response.status_code == 200
+        preview_data = preview_response.json()
+        preview_body = preview_response.text
+
+        assert RAW_LOWERCASE_NAME not in preview_body
+        assert "tran thi binh" not in preview_body
+        assert "n**** v**** a" in (preview_data["description_public"] or "")
+        assert "t**** t**** b****" in (preview_data["location_public"] or "")
 
     def test_publish_without_confirm_rejected(self, client, auth_headers):
         draft_id = self._create_draft(client, auth_headers)
