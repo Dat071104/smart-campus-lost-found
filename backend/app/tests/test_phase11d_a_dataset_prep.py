@@ -18,6 +18,7 @@ from app.training.phase11d_a.constants import (
     SMOKE_DATASET_FILENAME,
     SMOKE_MANIFEST_FILENAME,
     SMOKE_SPLIT_REPORT_FILENAME,
+    SPLIT_REPORT_FILENAME,
 )
 from app.training.phase11d_a.dataset_prep import (
     CategoryTeacherExample,
@@ -1174,3 +1175,303 @@ def test_topup_cli_refuses_when_split_frozen_true(tmp_path, monkeypatch):
     with pytest.raises(SystemExit) as exc:
         prep_module.main()
     assert exc.value.code != 0, "Must exit non-zero when split is frozen"
+
+
+def _build_full_official_records_for_curated() -> list:
+    records = []
+    ordinal = 1
+    for category in ALLOWED_CATEGORIES:
+        for index in range(DEFAULT_TARGET_PER_CATEGORY):
+            locale = "vi" if index < 50 else "en"
+            post_type = "lost" if index % 2 == 0 else "found"
+            example = CategoryTeacherExample.model_validate(
+                {
+                    "locale": locale,
+                    "post_type": post_type,
+                    "category": category,
+                    "input_text": f"{category} curated seed sample {index} near campus zone {index}",
+                }
+            )
+            records.append(build_validated_record(ordinal=ordinal, example=example))
+            ordinal += 1
+    return records
+
+
+def _seed_vehicle_related_live_failure_dataset(
+    tmp_path,
+    *,
+    missing_lost: int = 10,
+    missing_found: int = 5,
+):
+    all_records = _build_full_official_records_for_curated()
+    removed_lost = 0
+    removed_found = 0
+    partial_records = []
+    for record in all_records:
+        key = (record.category, record.locale, record.post_type)
+        if key == ("vehicle_related", "vi", "lost") and removed_lost < missing_lost:
+            removed_lost += 1
+            continue
+        if key == ("vehicle_related", "vi", "found") and removed_found < missing_found:
+            removed_found += 1
+            continue
+        partial_records.append(record)
+
+    output_root = tmp_path / "phase11d_a"
+    dataset_dir = output_root / "dataset"
+    kaggle_bundle_dir = output_root / "kaggle_bundle"
+    dataset_dir.mkdir(parents=True)
+    kaggle_bundle_dir.mkdir(parents=True)
+
+    (dataset_dir / DATASET_FILENAME).write_text(
+        json.dumps([record.model_dump() for record in partial_records], ensure_ascii=False),
+        encoding="utf-8",
+    )
+    (dataset_dir / MANIFEST_FILENAME).write_text(
+        json.dumps(
+            {
+                "mode": "live_failure",
+                "split_frozen": False,
+                "validation_passed": False,
+                "generated_records": len(partial_records),
+                "teacher_calls": 91,
+                "teacher_model": DEFAULT_TEACHER_MODEL,
+                "rejected_batch_count": 4,
+                "rejection_reasons": {"duplicate_or_near_duplicate": 4},
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    return output_root, dataset_dir, kaggle_bundle_dir
+
+
+def _build_vehicle_related_curated_examples(*, lost_count: int = 10, found_count: int = 5) -> list[dict]:
+    lost_texts = [
+        "That lac xe dap gap mau xanh de gan bai xe sau thu vien vao cuoi gio chieu.",
+        "Can tim non bao hiem xam dat tren yen xe o khu nha xe can tin.",
+        "Bo quen khoa chong trom xe may trong luc dung xe gan cong truong phu.",
+        "Mat the giu xe cung moc khoa nhua de o bai xe ben hong giang duong.",
+        "That lac bo dung cu sua xe dap nho tai khu de xe gan san the thao.",
+        "Mat guong chieu hau roi khoi cop xe may khi dung truoc nha sinh hoat chung.",
+        "Bo quen ao mua che yen xe may o lan di bo gan trung tam hoc lieu.",
+        "Can tim bo den xe dap mini dat canh ke hoa o khu gui xe sau hoi truong.",
+        "That lac khoa xe dien kem day deo vai tai bai xe ben canh van phong khoa.",
+        "Mat tam che nang xe may mau bac khi dung xe o khu san trung tam.",
+    ]
+    found_texts = [
+        "Tim thay xe dap gap mau den tua vao hang rao gan bai xe phia sau thu vien.",
+        "Phat hien non bao hiem trang dat tren yen xe o khu gui xe canh can tin.",
+        "Nhan duoc moc khoa xe may bo quen tren be xi mang sat cong truong phu.",
+        "Tim thay ao mua phu y xe may mac o tay ga gan nha xe sinh vien.",
+        "Phat hien khoa chong trom xe dap nho dat o bo bon cay khu san the thao.",
+    ]
+    examples = []
+    for text in lost_texts[:lost_count]:
+        examples.append(
+            {
+                "locale": "vi",
+                "post_type": "lost",
+                "category": "vehicle_related",
+                "input_text": text,
+                "output": {"category": "vehicle_related"},
+            }
+        )
+    for text in found_texts[:found_count]:
+        examples.append(
+            {
+                "locale": "vi",
+                "post_type": "found",
+                "category": "vehicle_related",
+                "input_text": text,
+                "output": {"category": "vehicle_related"},
+            }
+        )
+    return examples
+
+
+def test_curated_topup_completes_partial_live_failure_dataset(tmp_path, monkeypatch):
+    import app.training.phase11d_a.prepare_category_dataset as prep_module
+
+    output_root, dataset_dir, kaggle_bundle_dir = _seed_vehicle_related_live_failure_dataset(tmp_path)
+    curated_file = tmp_path / "vehicle_related_curated.json"
+    curated_file.write_text(
+        json.dumps(_build_vehicle_related_curated_examples(), ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(
+        prep_module,
+        "_load_teacher_config",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("Curated top-up must not load teacher config")),
+    )
+    monkeypatch.setattr(
+        prep_module.DeepSeekCategoryTeacherClient,
+        "generate_examples",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("Curated top-up must not call DeepSeek")),
+    )
+
+    argv = [
+        "prepare_category_dataset",
+        "--curated-top-up-file",
+        str(curated_file),
+        "--output-root",
+        str(output_root),
+        "--dataset-dir",
+        str(dataset_dir),
+        "--kaggle-bundle-dir",
+        str(kaggle_bundle_dir),
+    ]
+    monkeypatch.setattr(sys, "argv", argv)
+    exit_code = prep_module.main()
+
+    assert exit_code == 0
+    manifest = json.loads((dataset_dir / MANIFEST_FILENAME).read_text(encoding="utf-8"))
+    dataset_payload = json.loads((dataset_dir / DATASET_FILENAME).read_text(encoding="utf-8"))
+    assert len(dataset_payload) == DEFAULT_TARGET_TOTAL
+    assert manifest["generated_records"] == DEFAULT_TARGET_TOTAL
+    assert manifest["teacher_calls"] == 91
+    assert manifest["curated_teacher_calls"] == 0
+    assert manifest["curated_records_added"] == 15
+
+
+def test_curated_topup_refuses_split_frozen_true(tmp_path, monkeypatch):
+    import app.training.phase11d_a.prepare_category_dataset as prep_module
+
+    output_root, dataset_dir, kaggle_bundle_dir = _seed_vehicle_related_live_failure_dataset(tmp_path)
+    (dataset_dir / MANIFEST_FILENAME).write_text(
+        json.dumps({"mode": "live_failure", "split_frozen": True}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    curated_file = tmp_path / "vehicle_related_curated.json"
+    curated_file.write_text(
+        json.dumps(_build_vehicle_related_curated_examples(), ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+
+    argv = [
+        "prepare_category_dataset",
+        "--curated-top-up-file",
+        str(curated_file),
+        "--output-root",
+        str(output_root),
+        "--dataset-dir",
+        str(dataset_dir),
+        "--kaggle-bundle-dir",
+        str(kaggle_bundle_dir),
+    ]
+    monkeypatch.setattr(sys, "argv", argv)
+    with pytest.raises(SystemExit) as exc:
+        prep_module.main()
+    assert "split_frozen=true" in str(exc.value)
+
+
+def test_curated_topup_rejects_extra_or_wrong_buckets(tmp_path, monkeypatch):
+    import app.training.phase11d_a.prepare_category_dataset as prep_module
+
+    output_root, dataset_dir, kaggle_bundle_dir = _seed_vehicle_related_live_failure_dataset(tmp_path)
+    curated_examples = _build_vehicle_related_curated_examples()
+    curated_examples[-1]["locale"] = "en"
+    curated_file = tmp_path / "vehicle_related_wrong_bucket.json"
+    curated_file.write_text(json.dumps(curated_examples, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    argv = [
+        "prepare_category_dataset",
+        "--curated-top-up-file",
+        str(curated_file),
+        "--output-root",
+        str(output_root),
+        "--dataset-dir",
+        str(dataset_dir),
+        "--kaggle-bundle-dir",
+        str(kaggle_bundle_dir),
+    ]
+    monkeypatch.setattr(sys, "argv", argv)
+    with pytest.raises(SystemExit) as exc:
+        prep_module.main()
+    assert "missing bucket" in str(exc.value) or "missing quota" in str(exc.value)
+
+
+@pytest.mark.parametrize(
+    ("bad_text", "expected_fragment"),
+    [
+        ("Tim thay khoa xe may, goi 0938123432 de nhan lai.", "raw PII"),
+        ("That lac xe dap cua Nguyen Van An gan bai xe thu vien.", "uncensored identifying text"),
+        ("Toi de quen xe dap gap mau den gan cong truong phu.", "forbidden first-person pronoun"),
+    ],
+)
+def test_curated_topup_rejects_pii_names_pronouns(tmp_path, monkeypatch, bad_text, expected_fragment):
+    import app.training.phase11d_a.prepare_category_dataset as prep_module
+
+    output_root, dataset_dir, kaggle_bundle_dir = _seed_vehicle_related_live_failure_dataset(
+        tmp_path,
+        missing_lost=1,
+        missing_found=0,
+    )
+    curated_file = tmp_path / "vehicle_related_invalid_curated.json"
+    curated_file.write_text(
+        json.dumps(
+            [
+                {
+                    "locale": "vi",
+                    "post_type": "lost",
+                    "category": "vehicle_related",
+                    "input_text": bad_text,
+                    "output": {"category": "vehicle_related"},
+                }
+            ],
+            ensure_ascii=False,
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+
+    argv = [
+        "prepare_category_dataset",
+        "--curated-top-up-file",
+        str(curated_file),
+        "--output-root",
+        str(output_root),
+        "--dataset-dir",
+        str(dataset_dir),
+        "--kaggle-bundle-dir",
+        str(kaggle_bundle_dir),
+    ]
+    monkeypatch.setattr(sys, "argv", argv)
+    with pytest.raises(SystemExit) as exc:
+        prep_module.main()
+    assert expected_fragment in str(exc.value)
+
+
+def test_curated_topup_final_manifest_has_490_validation_passed_and_split_frozen(tmp_path, monkeypatch):
+    import app.training.phase11d_a.prepare_category_dataset as prep_module
+
+    output_root, dataset_dir, kaggle_bundle_dir = _seed_vehicle_related_live_failure_dataset(tmp_path)
+    curated_file = tmp_path / "vehicle_related_curated.json"
+    curated_file.write_text(
+        json.dumps(_build_vehicle_related_curated_examples(), ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+
+    argv = [
+        "prepare_category_dataset",
+        "--curated-top-up-file",
+        str(curated_file),
+        "--output-root",
+        str(output_root),
+        "--dataset-dir",
+        str(dataset_dir),
+        "--kaggle-bundle-dir",
+        str(kaggle_bundle_dir),
+    ]
+    monkeypatch.setattr(sys, "argv", argv)
+    exit_code = prep_module.main()
+
+    assert exit_code == 0
+    manifest = json.loads((dataset_dir / MANIFEST_FILENAME).read_text(encoding="utf-8"))
+    split_report = (dataset_dir / SPLIT_REPORT_FILENAME).read_text(encoding="utf-8")
+    assert manifest["generated_records"] == 490
+    assert manifest["validation_passed"] is True
+    assert manifest["split_frozen"] is True
+    assert manifest["curated_top_up"] is True
+    assert "Train/val/heldout sizes: `392` / `49` / `49`" in split_report

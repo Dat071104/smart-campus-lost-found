@@ -112,6 +112,49 @@ The command exits `1` and writes an updated `live_failure` manifest with the new
 `generated_records` count and cumulative rejection summary. Re-run the same command
 until exit code is `0` or investigate rejection reasons in the manifest.
 
+## Curated Manual Top-Up Mode
+
+For the official 475/490 rescue case, use `--curated-top-up-file` to merge curated
+synthetic examples into the existing `live_failure` dataset without any DeepSeek call.
+
+**Curated mode invariants:**
+- No teacher/API call
+- Allowed only when `dataset_manifest.json` has `mode=live_failure` and `split_frozen=false`
+- Curated records must pass the same parser, validator, PII, duplicate, and near-duplicate checks
+- Curated records must match the currently missing official buckets only
+- Current official rescue case is locked to `vehicle_related` + `vi` buckets only
+
+**Curated file schema (`JSON array` or `{"examples":[...]}`):**
+
+```json
+[
+  {
+    "locale": "vi",
+    "post_type": "lost",
+    "category": "vehicle_related",
+    "input_text": "That lac xe dap gap mau xanh de gan bai xe sau thu vien vao cuoi gio chieu.",
+    "output": {
+      "category": "vehicle_related"
+    }
+  }
+]
+```
+
+**Exact curated top-up command:**
+
+```powershell
+.\backend\.venv\Scripts\python -m app.training.phase11d_a.prepare_category_dataset --curated-top-up-file D:\LNF_external_runs\phase11d_a\vehicle_related_vi_curated_topup.json
+```
+
+This command must finish with:
+- `category_synth_validated_490.json` at exactly `490` records
+- `dataset_manifest.json` with `validation_passed=true` and `split_frozen=true`
+- `split_report.md` showing `392 / 49 / 49`
+
+Curated mode rejects extra categories, wrong locale, wrong post type, wrong output JSON,
+PII, names, first-person pronouns, duplicates, near-duplicates, and any record outside the
+currently missing official buckets.
+
 ## External Artifacts
 
 Written only under:

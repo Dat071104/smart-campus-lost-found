@@ -92,6 +92,26 @@ ENGLISH_NAME_STOPWORDS = {
     "Found Key",
     "Campus Library",
 }
+FORBIDDEN_FIRST_PERSON_PATTERNS = (
+    re.compile(r"\b(?:i|me|my|mine)\b", re.IGNORECASE),
+    re.compile(r"\b(?:toi|minh)\b", re.IGNORECASE),
+    re.compile(r"\b(?:tôi|mình)\b", re.IGNORECASE),
+)
+
+
+def _validate_synthetic_input_text(value: str) -> str:
+    stripped = " ".join(value.split()).strip()
+    if not stripped:
+        raise ValueError("input_text must not be empty")
+    if contains_raw_pii(stripped):
+        raise ValueError("input_text contains raw PII")
+    if sanitize_text(stripped) != stripped:
+        raise ValueError("input_text contains uncensored identifying text")
+    if _contains_disallowed_full_name(stripped):
+        raise ValueError("input_text contains a likely full name")
+    if _contains_forbidden_first_person_pronoun(stripped):
+        raise ValueError("input_text contains a forbidden first-person pronoun")
+    return stripped
 
 
 class CategoryTeacherExample(BaseModel):
@@ -126,22 +146,63 @@ class CategoryTeacherExample(BaseModel):
     @field_validator("input_text")
     @classmethod
     def validate_input_text(cls, value: str) -> str:
-        stripped = " ".join(value.split()).strip()
-        if not stripped:
-            raise ValueError("input_text must not be empty")
-        if contains_raw_pii(stripped):
-            raise ValueError("input_text contains raw PII")
-        if sanitize_text(stripped) != stripped:
-            raise ValueError("input_text contains uncensored identifying text")
-        if _contains_disallowed_full_name(stripped):
-            raise ValueError("input_text contains a likely full name")
-        return stripped
+        return _validate_synthetic_input_text(value)
 
 
 class TeacherBatchResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     examples: list[CategoryTeacherExample] = Field(min_length=1, max_length=20)
+
+
+class CuratedTopUpExample(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    locale: str
+    post_type: str
+    category: str
+    input_text: str = Field(min_length=12, max_length=500)
+    output: dict[str, str]
+
+    @field_validator("locale")
+    @classmethod
+    def validate_locale(cls, value: str) -> str:
+        if value not in ALLOWED_LOCALES:
+            raise ValueError(f"Unsupported locale: {value}")
+        return value
+
+    @field_validator("post_type")
+    @classmethod
+    def validate_post_type(cls, value: str) -> str:
+        if value not in ALLOWED_POST_TYPES:
+            raise ValueError(f"Unsupported post_type: {value}")
+        return value
+
+    @field_validator("category")
+    @classmethod
+    def validate_category(cls, value: str) -> str:
+        if value not in ALLOWED_CATEGORIES:
+            raise ValueError(f"Unsupported category: {value}")
+        return value
+
+    @field_validator("input_text")
+    @classmethod
+    def validate_input_text(cls, value: str) -> str:
+        return _validate_synthetic_input_text(value)
+
+    @model_validator(mode="after")
+    def validate_output(self) -> "CuratedTopUpExample":
+        CategoryTeacherExample.model_validate(
+            {
+                "locale": self.locale,
+                "post_type": self.post_type,
+                "category": self.category,
+                "input_text": self.input_text,
+            }
+        )
+        if self.output != {"category": self.category}:
+            raise ValueError(f'output must equal {{"category":"{self.category}"}} exactly')
+        return self
 
 
 class CategoryDatasetRecord(BaseModel):
@@ -219,6 +280,7 @@ class CategoryDatasetRecord(BaseModel):
 
     @model_validator(mode="after")
     def validate_record(self) -> "CategoryDatasetRecord":
+        _validate_synthetic_input_text(self.input_text)
         expected_sanitized = sanitize_text(self.input_text)
         if expected_sanitized != self.sanitized_input:
             raise ValueError("sanitized_input must match sanitize_text(input_text)")
@@ -581,6 +643,8 @@ def write_live_outputs(
     validation_passed: bool = True,
     rejected_batch_count: int = 0,
     rejection_reasons: dict[str, int] | None = None,
+    teacher_model: str = DEFAULT_TEACHER_MODEL,
+    manifest_extras: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     _ensure_output_allowed(output_root=output_root, dataset_dir=dataset_dir, kaggle_bundle_dir=kaggle_bundle_dir)
     if validation_passed:
@@ -604,7 +668,10 @@ def write_live_outputs(
         teacher_calls=teacher_calls,
         split_frozen=validation_passed,
         validation_passed=validation_passed,
+        teacher_model=teacher_model,
     )
+    if manifest_extras:
+        manifest.update(manifest_extras)
     if not validation_passed:
         manifest["rejected_batch_count"] = rejected_batch_count
         manifest["rejection_reasons"] = rejection_reasons or {}
@@ -756,6 +823,95 @@ def load_partial_live_dataset(
             ) from exc
 
     return validated, manifest
+
+
+def load_curated_top_up_examples(curated_top_up_file: Path) -> list[CuratedTopUpExample]:
+    """Load curated manual top-up examples from an external JSON file."""
+    if not curated_top_up_file.exists():
+        raise ValueError(f"Curated top-up file not found: {curated_top_up_file}")
+
+    try:
+        payload = json.loads(curated_top_up_file.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"Curated top-up JSON is invalid: {curated_top_up_file}") from exc
+
+    raw_examples: Any
+    if isinstance(payload, list):
+        raw_examples = payload
+    elif isinstance(payload, dict) and isinstance(payload.get("examples"), list):
+        raw_examples = payload["examples"]
+    else:
+        raise ValueError("Curated top-up file must be a JSON array or an object with an 'examples' array.")
+
+    if not raw_examples:
+        raise ValueError("Curated top-up file must contain at least one example.")
+
+    validated: list[CuratedTopUpExample] = []
+    for index, raw in enumerate(raw_examples, start=1):
+        try:
+            validated.append(CuratedTopUpExample.model_validate(raw))
+        except Exception as exc:  # noqa: BLE001
+            raise ValueError(
+                f"Curated record #{index} failed validation: {type(exc).__name__}: {exc}"
+            ) from exc
+
+    return validated
+
+
+def build_curated_top_up_records(
+    *,
+    existing_records: list[CategoryDatasetRecord],
+    curated_examples: list[CuratedTopUpExample],
+    teacher_model: str = "curated_manual_top_up",
+) -> list[CategoryDatasetRecord]:
+    """Validate curated examples against the current missing official buckets."""
+    bucket_remaining = {
+        _bucket_key(category, locale, post_type): gap
+        for category, locale, post_type, gap in compute_missing_buckets(existing_records)
+    }
+    if not bucket_remaining:
+        raise ValueError("The existing dataset already satisfies all official bucket targets.")
+
+    existing_normalized = {normalize_example_text(record.input_text) for record in existing_records}
+    next_ordinal = len(existing_records) + 1
+    curated_records: list[CategoryDatasetRecord] = []
+
+    for index, example in enumerate(curated_examples, start=1):
+        bucket_key = _bucket_key(example.category, example.locale, example.post_type)
+        remaining = bucket_remaining.get(bucket_key, 0)
+        if remaining <= 0:
+            raise ValueError(
+                f"Curated record #{index} does not match a missing bucket or exceeds the missing quota: "
+                f"{example.category}|{example.locale}|{example.post_type}"
+            )
+        if is_near_duplicate(example.input_text, existing_normalized):
+            raise ValueError(f"Curated record #{index} is a duplicate or near-duplicate of accepted data.")
+
+        teacher_example = CategoryTeacherExample.model_validate(
+            {
+                "locale": example.locale,
+                "post_type": example.post_type,
+                "category": example.category,
+                "input_text": example.input_text,
+            }
+        )
+        curated_records.append(
+            build_validated_record(
+                ordinal=next_ordinal,
+                example=teacher_example,
+                teacher_model=teacher_model,
+            )
+        )
+        existing_normalized.add(normalize_example_text(example.input_text))
+        bucket_remaining[bucket_key] = remaining - 1
+        next_ordinal += 1
+
+    unmet = {bucket: remaining for bucket, remaining in bucket_remaining.items() if remaining > 0}
+    if unmet:
+        unmet_summary = ", ".join(f"{bucket}={remaining}" for bucket, remaining in sorted(unmet.items()))
+        raise ValueError(f"Curated top-up file does not fill all missing buckets: {unmet_summary}")
+
+    return curated_records
 
 
 # ---------------------------------------------------------------------------
@@ -957,5 +1113,13 @@ def _contains_disallowed_full_name(text: str) -> bool:
         return True
     for match in ENGLISH_FULL_NAME_PATTERN.finditer(text):
         if match.group(0) not in ENGLISH_NAME_STOPWORDS:
+            return True
+    return False
+
+
+def _contains_forbidden_first_person_pronoun(text: str) -> bool:
+    casefolded = text.casefold()
+    for pattern in FORBIDDEN_FIRST_PERSON_PATTERNS:
+        if pattern.search(text) or pattern.search(casefolded):
             return True
     return False

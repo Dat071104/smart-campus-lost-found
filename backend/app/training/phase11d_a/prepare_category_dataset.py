@@ -24,12 +24,14 @@ from app.training.phase11d_a.constants import (
 from app.training.phase11d_a.dataset_prep import (
     TopUpNotAllowedError,
     _write_json,
+    build_curated_top_up_records,
     build_dataset_manifest,
     build_pii_scan_report,
     build_validated_record,
     compute_missing_buckets,
     create_dry_run_scaffold,
     is_near_duplicate,
+    load_curated_top_up_examples,
     load_partial_live_dataset,
     normalize_example_text,
     normalize_teacher_validation_error,
@@ -86,6 +88,16 @@ def build_arg_parser() -> argparse.ArgumentParser:
             "Refuses if split_frozen=true or no live_failure manifest exists."
         ),
     )
+    parser.add_argument(
+        "--curated-top-up-file",
+        type=Path,
+        metavar="PATH",
+        help=(
+            "Read curated synthetic examples from PATH and complete a live_failure dataset "
+            "without any DeepSeek/API call. Allowed only when the current manifest has "
+            "mode=live_failure and split_frozen=false."
+        ),
+    )
     # ------------------------------------------------------------------
     # Smoke-mode flags — separate from official generation path.
     # ------------------------------------------------------------------
@@ -128,11 +140,6 @@ def main() -> int:
     # ------------------------------------------------------------------
     # Teacher model validation — resolve before any API call.
     # ------------------------------------------------------------------
-    try:
-        teacher_config = DeepSeekTeacherConfig.from_env(model_override=args.teacher_model)
-    except TeacherConfigError as exc:
-        raise SystemExit(str(exc)) from exc
-
     # ------------------------------------------------------------------
     # Mutual-exclusion guards.
     # ------------------------------------------------------------------
@@ -141,11 +148,12 @@ def main() -> int:
         bool(args.dry_run),
         bool(args.smoke_live_teacher),
         bool(args.resume_live_failure),
+        bool(args.curated_top_up_file),
     ])
     if active_modes > 1:
         raise SystemExit(
             "Choose exactly one mode: --dry-run, --live-teacher, --smoke-live-teacher, "
-            "or --resume-live-failure / --top-up-live."
+            "--resume-live-failure / --top-up-live, or --curated-top-up-file."
         )
 
     if args.smoke_per_category != SMOKE_DEFAULT_PER_CATEGORY and not args.smoke_live_teacher:
@@ -154,7 +162,12 @@ def main() -> int:
     # ------------------------------------------------------------------
     # Dry-run (default safe path).
     # ------------------------------------------------------------------
-    if not args.live_teacher and not args.smoke_live_teacher and not args.resume_live_failure:
+    if (
+        not args.live_teacher
+        and not args.smoke_live_teacher
+        and not args.resume_live_failure
+        and not args.curated_top_up_file
+    ):
         manifest = create_dry_run_scaffold(
             output_root=output_root,
             dataset_dir=dataset_dir,
@@ -168,18 +181,34 @@ def main() -> int:
     # Smoke live-teacher path.
     # ------------------------------------------------------------------
     if args.smoke_live_teacher:
+        teacher_config = _load_teacher_config(args.teacher_model)
         return _run_smoke(args, output_root, teacher_config)
 
     # ------------------------------------------------------------------
     # Top-up / resume path.
     # ------------------------------------------------------------------
     if args.resume_live_failure:
+        teacher_config = _load_teacher_config(args.teacher_model)
         return _run_topup(args, output_root, dataset_dir, kaggle_bundle_dir, teacher_config)
+
+    # ------------------------------------------------------------------
+    # Curated manual top-up path.
+    # ------------------------------------------------------------------
+    if args.curated_top_up_file:
+        return _run_curated_topup(args, output_root, dataset_dir, kaggle_bundle_dir)
 
     # ------------------------------------------------------------------
     # Official live-teacher path.
     # ------------------------------------------------------------------
+    teacher_config = _load_teacher_config(args.teacher_model)
     return _run_live(args, output_root, dataset_dir, kaggle_bundle_dir, teacher_config)
+
+
+def _load_teacher_config(model_override: str | None) -> DeepSeekTeacherConfig:
+    try:
+        return DeepSeekTeacherConfig.from_env(model_override=model_override)
+    except TeacherConfigError as exc:
+        raise SystemExit(str(exc)) from exc
 
 
 def _run_smoke(args: argparse.Namespace, output_root: Path, teacher_config: DeepSeekTeacherConfig) -> int:
@@ -364,6 +393,7 @@ def _run_live(
             validation_passed=True,
             rejected_batch_count=rejected_batch_count,
             rejection_reasons=dict(rejection_reasons),
+            teacher_model=teacher_config.model,
         )
         print(json.dumps(manifest, ensure_ascii=False, indent=2))
         return 0
@@ -429,6 +459,75 @@ def _write_failure_live_report(
     _write_json(dataset_dir / PII_SCAN_FILENAME, pii_report)
 
     print(json.dumps(manifest, ensure_ascii=False, indent=2))
+
+
+def _run_curated_topup(
+    args: argparse.Namespace,
+    output_root: Path,
+    dataset_dir: Path,
+    kaggle_bundle_dir: Path,
+) -> int:
+    """Complete a partial live_failure dataset using curated synthetic examples only."""
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except (AttributeError, ValueError):
+        pass
+
+    try:
+        existing_records, old_manifest = load_partial_live_dataset(dataset_dir)
+    except TopUpNotAllowedError as exc:
+        raise SystemExit(f"[CURATED-TOP-UP] Refused: {exc}") from exc
+
+    missing_buckets = compute_missing_buckets(existing_records)
+    total_needed = sum(gap for _, _, _, gap in missing_buckets)
+    print(
+        f"[CURATED-TOP-UP] Existing records: {len(existing_records)}. "
+        f"Still needed: {total_needed} across {len(missing_buckets)} bucket(s)."
+    )
+    if not missing_buckets:
+        print("[CURATED-TOP-UP] All buckets already at target. No curated merge needed.")
+        return 0
+
+    try:
+        curated_examples = load_curated_top_up_examples(args.curated_top_up_file)
+        curated_records = build_curated_top_up_records(
+            existing_records=existing_records,
+            curated_examples=curated_examples,
+        )
+    except ValueError as exc:
+        raise SystemExit(f"[CURATED-TOP-UP] Rejected: {exc}") from exc
+
+    all_records = existing_records + curated_records
+    if len(all_records) != DEFAULT_TARGET_TOTAL:
+        raise SystemExit(
+            f"[CURATED-TOP-UP] Rejected: expected exactly {DEFAULT_TARGET_TOTAL} accepted records after merge, "
+            f"got {len(all_records)}."
+        )
+
+    manifest = write_live_outputs(
+        records=all_records,
+        output_root=output_root,
+        dataset_dir=dataset_dir,
+        kaggle_bundle_dir=kaggle_bundle_dir,
+        split_seed=args.split_seed,
+        teacher_calls=old_manifest.get("teacher_calls", 0),
+        validation_passed=True,
+        rejected_batch_count=old_manifest.get("rejected_batch_count", 0),
+        rejection_reasons=dict(old_manifest.get("rejection_reasons", {})),
+        teacher_model=old_manifest.get("teacher_model", DEFAULT_TEACHER_MODEL),
+        manifest_extras={
+            "curated_top_up": True,
+            "curated_top_up_file": str(args.curated_top_up_file),
+            "curated_records_added": len(curated_records),
+            "curated_teacher_calls": 0,
+        },
+    )
+    print(json.dumps(manifest, ensure_ascii=False, indent=2))
+    print(
+        f"[CURATED-TOP-UP] SUCCESS: merged {len(curated_records)} curated records to reach "
+        f"{DEFAULT_TARGET_TOTAL}/{DEFAULT_TARGET_TOTAL}. split_frozen=true written."
+    )
+    return 0
 
 
 def _run_topup(
@@ -580,6 +679,7 @@ def _run_topup(
             validation_passed=True,
             rejected_batch_count=cumulative_rejected,
             rejection_reasons=cumulative_reasons,
+            teacher_model=teacher_config.model,
         )
         print(json.dumps(manifest, ensure_ascii=False, indent=2))
         print(

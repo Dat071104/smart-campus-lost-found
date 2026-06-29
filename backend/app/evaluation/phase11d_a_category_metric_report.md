@@ -1,8 +1,8 @@
-# Phase 11D-A — Category QLoRA Metric Report (Scaffold)
+# Phase 11D-A - Category QLoRA Metric Report (Scaffold)
 
 **Phase:** 11D-A
 **Task:** `suggest_category` only
-**Status:** SCAFFOLD — fill in after external GPU execution
+**Status:** SCAFFOLD - fill in after external GPU execution
 **Date created:** 2026-06-29
 **Base model:** `Qwen/Qwen2.5-7B-Instruct`
 **Teacher model:** `deepseek-v4-pro` (synthetic data only)
@@ -13,39 +13,39 @@
 
 | Split | Size | Seed | Notes |
 |---|---|---|---|
-| Train | _TBD_ | 11 | 80% of synthetic examples |
-| Validation | _TBD_ | 11 | 10% of synthetic examples |
-| Held-out eval | _TBD_ | 11 | 10% — never used for training |
-| **Total** | **300–500** | 11 | All synthetic, no real user data |
+| Train | 392 | 11 | 80% of the official 490-record synthetic dataset |
+| Validation | 49 | 11 | 10% of the official 490-record synthetic dataset |
+| Held-out eval | 49 | 11 | 10% - never used for training |
+| **Total** | **490** | 11 | Official validated synthetic dataset target |
 
 Generation / validation / split artifact checks:
 
 | Field | Value |
 |---|---|
-| Synthetic generator mode | _TBD_ (`dry_run` or `live`) |
-| DeepSeek teacher approved before live call | _TBD_ |
-| Prompt version | _TBD_ |
-| Validated dataset file | _TBD_ |
-| PII scan report | _TBD_ |
-| Split report | _TBD_ |
-| Held-out split frozen after first live split | _TBD_ |
-| Kaggle bundle metadata template prepared | _TBD_ |
+| Synthetic generator mode | `live` after full teacher run or curated manual top-up completion |
+| DeepSeek teacher approved before live call | Required for the initial live generation only |
+| Prompt version | `phase11d_a_category_teacher_v1` |
+| Validated dataset file | `D:\LNF_external_runs\phase11d_a\dataset\category_synth_validated_490.json` |
+| PII scan report | `D:\LNF_external_runs\phase11d_a\dataset\pii_scan_report.json` |
+| Split report | `D:\LNF_external_runs\phase11d_a\dataset\split_report.md` |
+| Held-out split frozen after official completion | `true` |
+| Kaggle bundle metadata template prepared | `true` |
 
-Category distribution (to be filled after generation):
+Category distribution:
 
 | Category | Train | Validation | Held-out |
 |---|---|---|---|
-| `student_card` | — | — | — |
-| `wallet` | — | — | — |
-| `phone` | — | — | — |
-| `key` | — | — | — |
-| `electronics` | — | — | — |
-| `vehicle_related` | — | — | — |
-| `other` | — | — | — |
+| `student_card` | 56 | 7 | 7 |
+| `wallet` | 56 | 7 | 7 |
+| `phone` | 56 | 7 | 7 |
+| `key` | 56 | 7 | 7 |
+| `electronics` | 56 | 7 | 7 |
+| `vehicle_related` | 56 | 7 | 7 |
+| `other` | 56 | 7 | 7 |
 
 ---
 
-## Baseline (Phase 11B — before any QLoRA)
+## Baseline (Phase 11B - before any QLoRA)
 
 | Metric | Value | Source |
 |---|---|---|
@@ -62,40 +62,40 @@ Category distribution (to be filled after generation):
 
 | Metric | Value |
 |---|---|
-| Category accuracy on held-out | — |
-| Final PII leaks | — |
-| Unsafe outputs | — |
-| Validation loss (final epoch) | — |
-| Training time (seconds) | — |
-| GPU type | — |
+| Category accuracy on held-out | - |
+| Final PII leaks | - |
+| Unsafe outputs | - |
+| Validation loss (final epoch) | - |
+| Training time (seconds) | - |
+| GPU type | - |
 | Adapter committed to repo | false |
-| Pass gate (>= 85% cat acc, 0 PII) | — |
+| Pass gate (>= 85% cat acc, 0 PII) | - |
 
 ### r=16 (lora_rank=16, lora_alpha=32, lr=2e-4)
 
 | Metric | Value |
 |---|---|
-| Category accuracy on held-out | — |
-| Final PII leaks | — |
-| Unsafe outputs | — |
-| Validation loss (final epoch) | — |
-| Training time (seconds) | — |
-| GPU type | — |
+| Category accuracy on held-out | - |
+| Final PII leaks | - |
+| Unsafe outputs | - |
+| Validation loss (final epoch) | - |
+| Training time (seconds) | - |
+| GPU type | - |
 | Adapter committed to repo | false |
-| Pass gate (>= 85% cat acc, 0 PII) | — |
+| Pass gate (>= 85% cat acc, 0 PII) | - |
 
 ### r=32 (lora_rank=32, lora_alpha=64, lr=1e-4)
 
 | Metric | Value |
 |---|---|
-| Category accuracy on held-out | — |
-| Final PII leaks | — |
-| Unsafe outputs | — |
-| Validation loss (final epoch) | — |
-| Training time (seconds) | — |
-| GPU type | — |
+| Category accuracy on held-out | - |
+| Final PII leaks | - |
+| Unsafe outputs | - |
+| Validation loss (final epoch) | - |
+| Training time (seconds) | - |
+| GPU type | - |
 | Adapter committed to repo | false |
-| Pass gate (>= 85% cat acc, 0 PII) | — |
+| Pass gate (>= 85% cat acc, 0 PII) | - |
 
 ---
 
@@ -104,9 +104,9 @@ Category distribution (to be filled after generation):
 | Variant | Cat Acc (%) | PII Leaks | Unsafe Count | Passes Gate |
 |---|---|---|---|---|
 | Baseline (no adapter) | 77.58% | 0 | 34/165 | N/A |
-| QLoRA r=8 | — | — | — | — |
-| QLoRA r=16 | — | — | — | — |
-| QLoRA r=32 | — | — | — | — |
+| QLoRA r=8 | - | - | - | - |
+| QLoRA r=16 | - | - | - | - |
+| QLoRA r=32 | - | - | - | - |
 
 **Pass gate:** Category accuracy >= 85.00%, final PII leaks = 0, unsafe count no worse than baseline.
 
@@ -119,7 +119,7 @@ Category distribution (to be filled after generation):
 - [ ] Final PII leaks = 0: _TBD_
 - [ ] Unsafe/fallback rate no worse than baseline: _TBD_
 - [ ] Adapter committed to repo: **NO** (invariant)
-- [ ] Runtime integration: **NO** (invariant — Phase 11D-A is external experiment only)
+- [ ] Runtime integration: **NO** (invariant - Phase 11D-A is external experiment only)
 
 ---
 
@@ -133,15 +133,15 @@ _None triggered as of scaffold creation. To be updated after external runs._
 
 | Field | Value |
 |---|---|
-| GPU type | — |
-| VRAM | — |
+| GPU type | - |
+| VRAM | - |
 | Runtime platform | Kaggle / Colab / other |
-| LLaMA-Factory version | — |
-| Transformers version | — |
-| bitsandbytes version | — |
-| PEFT version | — |
-| Python version | — |
-| CUDA version | — |
+| LLaMA-Factory version | - |
+| Transformers version | - |
+| bitsandbytes version | - |
+| PEFT version | - |
+| Python version | - |
+| CUDA version | - |
 
 ---
 
