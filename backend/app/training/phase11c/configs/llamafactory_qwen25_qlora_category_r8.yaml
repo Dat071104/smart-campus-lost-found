@@ -1,0 +1,26 @@
+# Phase 11D-A — Category-only QLoRA rank sweep r=8.
+# Template/scaffold only. DO NOT commit training outputs, adapters, or checkpoints.
+# Set do_train: true only on external GPU environment (Kaggle/Colab) after held-out split is confirmed.
+# All adapter/checkpoint output MUST stay outside this git repo.
+model_name_or_path: Qwen/Qwen2.5-7B-Instruct
+stage: sft
+do_train: false
+finetuning_type: lora
+quantization_bit: 4
+dataset: REPLACE_WITH_CATEGORY_PATCH_B_JSONL_TRAIN_SPLIT
+template: qwen
+cutoff_len: 512
+learning_rate: 0.0002
+num_train_epochs: 3.0
+lora_rank: 8
+lora_alpha: 16
+lora_dropout: 0.05
+per_device_train_batch_size: 4
+gradient_accumulation_steps: 4
+output_dir: REPLACE_WITH_OUTPUT_DIR_OUTSIDE_REPO
+save_strategy: epoch
+eval_strategy: steps
+eval_steps: 50
+logging_steps: 10
+warmup_ratio: 0.1
+lr_scheduler_type: cosine
