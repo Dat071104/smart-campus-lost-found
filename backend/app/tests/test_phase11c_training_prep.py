@@ -263,11 +263,16 @@ def test_blocked_run_writes_no_partial_output(tmp_path):
     input_path = _make_input_file(tmp_path)
     out = tmp_path / "split_out"
     out.mkdir()
-    (out / "train.jsonl").write_text("existing\n", encoding="utf-8")
-    _run_split(input_path, out, overwrite=False)
-    expected_names = {"train.jsonl", "validation.jsonl", "held_out_eval.jsonl"}
-    created = [p.name for p in out.glob("*.jsonl") if p.name not in expected_names]
-    assert len(created) == 0, f"Unexpected new files created: {created}"
+    existing_content = "existing\n"
+    (out / "train.jsonl").write_text(existing_content, encoding="utf-8")
+    before = {p.name: p.read_text(encoding="utf-8") for p in out.glob("*.jsonl")}
+    exit_code = _run_split(input_path, out, overwrite=False)
+    after = {p.name: p.read_text(encoding="utf-8") for p in out.glob("*.jsonl")}
+    assert exit_code != 0, "Expected blocked split run to fail"
+    assert before == after, "Blocked run should not create or modify split output files"
+    assert not (out / "validation.jsonl").exists(), "validation.jsonl should not be written on blocked run"
+    assert not (out / "held_out_eval.jsonl").exists(), "held_out_eval.jsonl should not be written on blocked run"
+    assert (out / "train.jsonl").read_text(encoding="utf-8") == existing_content
 
 
 def test_overwrite_allows_replacement(tmp_path):

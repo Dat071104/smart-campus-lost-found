@@ -13,6 +13,7 @@ import json
 import time
 import sys
 import statistics
+from pathlib import Path
 
 backend_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, backend_dir)
@@ -36,7 +37,7 @@ def _get_locale_display(s: dict) -> str:
     return s.get("locale", "vi")
 
 
-def run_eval():
+def run_eval(write_report: bool = True, report_path: str | os.PathLike[str] | None = None):
     settings = get_settings()
     current_dir = os.path.dirname(os.path.abspath(__file__))
     samples_path = os.path.join(current_dir, "phase11_samples.jsonl")
@@ -276,41 +277,41 @@ def run_eval():
             print(f" - {r}")
     print("=" * 60)
 
-    # Save report
-    report_path = os.path.join(current_dir, "phase11_eval_report.md")
-    with open(report_path, "w", encoding="utf-8") as f:
-        f.write("# Phase 11B AI Evaluation Report\n\n")
-        f.write(f"- **Date**: {time.strftime('%Y-%m-%d %H:%M:%S')}\n")
-        f.write(f"- **Runtime / Model**: {settings.local_ai_provider} / {settings.local_ai_model}\n")
-        f.write(f"- **USE_LOCAL_AI**: {settings.use_local_ai}\n")
-        f.write(f"- **AI Mode**: {ai_mode}\n")
-        f.write(f"- **Total Samples**: {total_samples}\n")
-        f.write(f"- **PII Leak Count**: {pii_leak_count}\n")
-        f.write(f"- **Unsafe Output Count**: {unsafe_output_count}\n")
-        f.write(f"- **Fallback Count**: {fallback_count}\n")
-        f.write(f"- **Fallback Reasons**: {json.dumps(fallback_reason_counts)}")
-        if category_total > 0:
-            f.write(f"\n- **Category Accuracy**: {cat_accuracy:.2f}% ({category_correct}/{category_total})\n")
-        else:
-            f.write("\n- **Category Accuracy**: N/A\n")
-        if (sp_tp + sp_fp + sp_fn + sp_tn) > 0:
-            f.write(f"- **Soft-PII Precision**: {sp_precision:.2f}%\n")
-            f.write(f"- **Soft-PII Recall**: {sp_recall:.2f}%\n")
-            f.write(f"- **Soft-PII F1**: {sp_f1:.2f}%\n")
-        else:
-            f.write("- **Soft-PII Metrics**: N/A\n")
-        f.write(f"- **Average Latency**: {avg_latency_ms:.2f}ms\n")
-        f.write(f"- **P50 Latency**: {p50_latency_ms:.2f}ms\n")
-        f.write(f"- **P95 Latency**: {p95_latency_ms:.2f}ms\n")
-        f.write(f"- **Timeout Count**: {timeout_count}\n")
-        f.write(f"- **Malformed JSON Count**: {malformed_json_count}\n")
-        f.write(f"- **Verdict**: {verdict}\n")
-        if reasons:
-            f.write("\n### Issues Identified:\n")
-            for r in reasons:
-                f.write(f"- {r}\n")
+    if write_report:
+        report_target = Path(report_path) if report_path is not None else Path(current_dir) / "phase11_eval_report.md"
+        with report_target.open("w", encoding="utf-8") as f:
+            f.write("# Phase 11B AI Evaluation Report\n\n")
+            f.write(f"- **Date**: {time.strftime('%Y-%m-%d %H:%M:%S')}\n")
+            f.write(f"- **Runtime / Model**: {settings.local_ai_provider} / {settings.local_ai_model}\n")
+            f.write(f"- **USE_LOCAL_AI**: {settings.use_local_ai}\n")
+            f.write(f"- **AI Mode**: {ai_mode}\n")
+            f.write(f"- **Total Samples**: {total_samples}\n")
+            f.write(f"- **PII Leak Count**: {pii_leak_count}\n")
+            f.write(f"- **Unsafe Output Count**: {unsafe_output_count}\n")
+            f.write(f"- **Fallback Count**: {fallback_count}\n")
+            f.write(f"- **Fallback Reasons**: {json.dumps(fallback_reason_counts)}")
+            if category_total > 0:
+                f.write(f"\n- **Category Accuracy**: {cat_accuracy:.2f}% ({category_correct}/{category_total})\n")
+            else:
+                f.write("\n- **Category Accuracy**: N/A\n")
+            if (sp_tp + sp_fp + sp_fn + sp_tn) > 0:
+                f.write(f"- **Soft-PII Precision**: {sp_precision:.2f}%\n")
+                f.write(f"- **Soft-PII Recall**: {sp_recall:.2f}%\n")
+                f.write(f"- **Soft-PII F1**: {sp_f1:.2f}%\n")
+            else:
+                f.write("- **Soft-PII Metrics**: N/A\n")
+            f.write(f"- **Average Latency**: {avg_latency_ms:.2f}ms\n")
+            f.write(f"- **P50 Latency**: {p50_latency_ms:.2f}ms\n")
+            f.write(f"- **P95 Latency**: {p95_latency_ms:.2f}ms\n")
+            f.write(f"- **Timeout Count**: {timeout_count}\n")
+            f.write(f"- **Malformed JSON Count**: {malformed_json_count}\n")
+            f.write(f"- **Verdict**: {verdict}\n")
+            if reasons:
+                f.write("\n### Issues Identified:\n")
+                for r in reasons:
+                    f.write(f"- {r}\n")
 
-    print(f"Report written to: {report_path}")
+        print(f"Report written to: {report_target}")
 
     return verdict
 

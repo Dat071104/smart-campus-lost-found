@@ -152,14 +152,14 @@ def test_metric_aggregation_fallback_reason_counts():
     """Verify fallback_reason_counts works correctly."""
     from app.evaluation.phase11_ai_eval import run_eval
     with patch.object(local_ai_gateway, "is_available", return_value=False):
-        result = run_eval()
+        result = run_eval(write_report=False)
     assert result is not None
 
 
 def test_metric_aggregation_category_accuracy():
     """Verify category accuracy calculation handles zero."""
     from app.evaluation.phase11_ai_eval import run_eval
-    result = run_eval()
+    result = run_eval(write_report=False)
     assert result is not None
 
 
@@ -168,7 +168,7 @@ def test_malformed_json_safe_counting():
     from app.evaluation.phase11_ai_eval import run_eval
     with patch.object(local_ai_gateway, "is_available", return_value=True), \
          patch.object(local_ai_gateway, "rewrite_public_post", return_value=None):
-        result = run_eval()
+        result = run_eval(write_report=False)
     assert result is not None
 
 
@@ -178,7 +178,7 @@ def test_timeout_safe_counting():
     with patch.object(local_ai_gateway, "is_available", return_value=True), \
          patch.object(local_ai_gateway, "rewrite_public_post",
                       side_effect=Exception("timeout")):
-        result = run_eval()
+        result = run_eval(write_report=False)
     assert result is not None
 
 
@@ -192,7 +192,7 @@ def test_invalid_category_ignored():
                       return_value={"contains_pii": False}), \
          patch.object(local_ai_gateway, "suggest_category",
                       return_value="invalid_category_xyz"):
-        result = run_eval()
+        result = run_eval(write_report=False)
     assert result is not None
 
 
@@ -201,5 +201,16 @@ def test_soft_pii_precision_recall_zero_denominator():
     from app.evaluation.phase11_ai_eval import run_eval
     # With AI disabled, all soft-PII metrics should be 0 without crashing
     with patch.object(local_ai_gateway, "is_available", return_value=False):
-        result = run_eval()
+        result = run_eval(write_report=False)
     assert result is not None
+
+
+def test_run_eval_can_write_report_to_explicit_path(tmp_path):
+    from app.evaluation.phase11_ai_eval import run_eval
+
+    report_path = tmp_path / "phase11_eval_report.md"
+    result = run_eval(write_report=True, report_path=report_path)
+
+    assert result is not None
+    assert report_path.exists()
+    assert "# Phase 11B AI Evaluation Report" in report_path.read_text(encoding="utf-8")
