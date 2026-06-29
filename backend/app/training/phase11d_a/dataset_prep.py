@@ -41,6 +41,39 @@ from app.training.phase11d_a.constants import (
 )
 from app.training.phase11d_a.teacher_client import TeacherValidationError
 
+# Rejection codes — safe normalized strings that never contain raw teacher text,
+# PII, or input_value snippets. Used in both smoke and official manifests.
+REJECTION_CODE_RAW_PII = "raw_pii"
+REJECTION_CODE_UNCENSORED = "uncensored_identifying_text"
+REJECTION_CODE_INVALID_JSON = "invalid_json"
+REJECTION_CODE_UNKNOWN_CATEGORY = "unknown_category"
+REJECTION_CODE_DUPLICATE = "duplicate_or_near_duplicate"
+REJECTION_CODE_SCHEMA = "schema_validation_error"
+
+
+def normalize_teacher_validation_error(exc: TeacherValidationError) -> str:
+    """Map a TeacherValidationError message to a safe normalized rejection code.
+
+    Never leaks raw teacher text, PII, phone numbers, names, emails, or
+    long traceback fragments into logs or manifests.
+    """
+    msg = str(exc)
+    if "raw PII" in msg:
+        return REJECTION_CODE_RAW_PII
+    if "uncensored identifying text" in msg or "likely full name" in msg:
+        return REJECTION_CODE_UNCENSORED
+    if "not valid JSON" in msg or "must be a JSON object" in msg:
+        return REJECTION_CODE_INVALID_JSON
+    if "category mismatch" in msg:
+        return REJECTION_CODE_UNKNOWN_CATEGORY
+    # locale mismatch, post_type mismatch, or any batch-level schema error
+    if "mismatch" in msg:
+        return REJECTION_CODE_SCHEMA
+    if "duplicate" in msg.lower():
+        return REJECTION_CODE_DUPLICATE
+    # Catch-all for Pydantic validation errors that did not match above
+    return REJECTION_CODE_SCHEMA
+
 
 UPPER_VI = "A-ZÃ€ÃÃ‚ÃƒÃˆÃ‰ÃŠÃŒÃÃ’Ã“Ã”Ã•Ã™ÃšÄ‚ÄÄ¨Å¨Æ Æ¯áº áº¢áº¤áº¦áº¨áºªáº¬áº®áº°áº²áº´áº¶áº¸áººáº¼áº¾á»€á»‚á»„á»†á»ˆá»Šá»Œá»Žá»á»’á»”á»–á»˜á»šá»œá»žá» á»¢á»¤á»¦á»¨á»ªá»¬á»®á»°á»²Ãá»¶á»¸"
 LOWER_VI = "a-zÃ Ã¡Ã¢Ã£Ã¨Ã©ÃªÃ¬Ã­Ã²Ã³Ã´ÃµÃ¹ÃºÄƒÄ‘Ä©Å©Æ¡Æ°áº¡áº£áº¥áº§áº©áº«áº­áº¯áº±áº³áºµáº·áº¹áº»áº½áº¿á»á»ƒá»…á»‡á»‰á»‹á»á»á»‘á»“á»•á»—á»™á»›á»á»Ÿá»¡á»£á»¥á»§á»©á»«á»­á»¯á»±á»³Ã½á»·á»¹"
@@ -544,9 +577,13 @@ def write_live_outputs(
     kaggle_bundle_dir: Path,
     split_seed: int,
     teacher_calls: int,
+    validation_passed: bool = True,
+    rejected_batch_count: int = 0,
+    rejection_reasons: dict[str, int] | None = None,
 ) -> dict[str, Any]:
     _ensure_output_allowed(output_root=output_root, dataset_dir=dataset_dir, kaggle_bundle_dir=kaggle_bundle_dir)
-    _ensure_not_frozen(dataset_dir=dataset_dir)
+    if validation_passed:
+        _ensure_not_frozen(dataset_dir=dataset_dir)
 
     split = build_category_split(records, seed=split_seed)
     dataset_dir.mkdir(parents=True, exist_ok=True)
@@ -564,9 +601,12 @@ def write_live_outputs(
         split_seed=split_seed,
         generated_records=len(records),
         teacher_calls=teacher_calls,
-        split_frozen=True,
-        validation_passed=True,
+        split_frozen=validation_passed,
+        validation_passed=validation_passed,
     )
+    if not validation_passed:
+        manifest["rejected_batch_count"] = rejected_batch_count
+        manifest["rejection_reasons"] = rejection_reasons or {}
     pii_report = build_pii_scan_report(records, mode="live")
     split_report = build_split_report(records=records, split=split, split_seed=split_seed, mode="live")
 
@@ -594,6 +634,9 @@ def build_smoke_manifest(
     smoke_per_category: int,
     generated_records: int,
     teacher_calls: int,
+    accepted_count: int = 0,
+    rejected_batch_count: int = 0,
+    rejection_reasons: dict[str, int] | None = None,
     validation_passed: bool = False,
 ) -> dict[str, Any]:
     """Build a manifest for a smoke run.
@@ -613,6 +656,9 @@ def build_smoke_manifest(
         "smoke_per_category": smoke_per_category,
         "smoke_target_total": smoke_per_category * num_categories,
         "generated_records": generated_records,
+        "accepted_count": accepted_count,
+        "rejected_batch_count": rejected_batch_count,
+        "rejection_reasons": rejection_reasons or {},
         "split_seed": split_seed,
         "teacher_calls": teacher_calls,
         "validation_passed": validation_passed,
@@ -634,6 +680,10 @@ def write_smoke_outputs(
     smoke_per_category: int,
     split_seed: int,
     teacher_calls: int,
+    accepted_count: int = 0,
+    rejected_batch_count: int = 0,
+    rejection_reasons: dict[str, int] | None = None,
+    smoke_target_met: bool = False,
 ) -> dict[str, Any]:
     """Write smoke-run outputs to a dedicated smoke_dataset/ folder.
 
@@ -661,6 +711,7 @@ def write_smoke_outputs(
         split_seed=split_seed,
         mode="smoke_live_teacher",
     )
+    validation_passed = smoke_target_met and not pii_report["issues_found"]
     manifest = build_smoke_manifest(
         output_root=output_root,
         smoke_dir=smoke_dir,
@@ -668,7 +719,10 @@ def write_smoke_outputs(
         smoke_per_category=smoke_per_category,
         generated_records=len(records),
         teacher_calls=teacher_calls,
-        validation_passed=not pii_report["issues_found"],
+        accepted_count=accepted_count,
+        rejected_batch_count=rejected_batch_count,
+        rejection_reasons=rejection_reasons,
+        validation_passed=validation_passed,
     )
 
     _write_json(smoke_dir / SMOKE_DATASET_FILENAME, dataset_payload)

@@ -43,7 +43,10 @@ LLAMAFACTORY_HELDOUT_NAME = "phase11d_a_category_heldout"
 SYSTEM_PROMPT = (
     "You generate synthetic campus lost-and-found category training examples only. "
     "Use fictional details, never real people or institutions, and never include PII. "
-    "Return strict JSON only with no markdown or explanation."
+    "Return strict JSON only with no markdown or explanation. "
+    "CRITICAL: input_text must NEVER contain personal names, student IDs, phone numbers, "
+    "email addresses, citizen IDs, license plates, room numbers, or any identifying information. "
+    "Every input_text will be rejected if it contains uncensored personal identifiers."
 )
 
 PROMPT_RULES = (
@@ -52,7 +55,8 @@ PROMPT_RULES = (
     "Allowed locales: vi, en.",
     "Allowed post_type values: lost, found.",
     "Campus context only: classrooms, libraries, cafeterias, hallways, dorm study areas, parking lots, bus stops, school gates.",
-    "No names, no phone numbers, no emails, no student IDs, no citizen IDs, no license plates, no room-specific delivery instructions, no social handles.",
+    "ABSOLUTELY FORBIDDEN in input_text: personal names (e.g. Nguyen Van A, John Smith), student IDs (e.g. 2251120345), phone numbers (e.g. 0938123432), email addresses, citizen ID numbers, license plates, room numbers, delivery instructions, social handles, or any text that could identify a real person.",
+    "VIOLATION of the no-PII rule causes immediate rejection. Use generic descriptions like 'near the library', 'by the cafeteria', 'in the hallway', 'at the parking lot' instead.",
     "No extra keys, no prose, no apology, no notes outside JSON.",
     "Every input_text must be at least 12 characters, natural sounding, and distinct from the others in the batch.",
 )

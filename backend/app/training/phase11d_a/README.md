@@ -83,6 +83,13 @@ $env:DEEPSEEK_API_KEY='set-in-shell-only'
 .\backend\.venv\Scripts\python -m app.training.phase11d_a.prepare_category_dataset --smoke-live-teacher
 ```
 
+### Safer smoke retry (6 batches per bucket, more retry room)
+
+```powershell
+$env:DEEPSEEK_API_KEY='set-in-shell-only'
+.\backend\.venv\Scripts\python -m app.training.phase11d_a.prepare_category_dataset --smoke-live-teacher --smoke-per-category 5 --batch-size 5 --max-batches-per-bucket 6
+```
+
 ### Custom smoke quota
 
 ```powershell

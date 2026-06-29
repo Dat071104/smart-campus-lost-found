@@ -2,28 +2,37 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
+from collections import Counter
 from pathlib import Path
 
 from app.training.phase11d_a.constants import (
     ALLOWED_CATEGORIES,
+    DATASET_FILENAME,
     DEFAULT_DATASET_DIR,
     DEFAULT_KAGGLE_BUNDLE_DIR,
     DEFAULT_OUTPUT_ROOT,
     DEFAULT_SPLIT_SEED,
     DEFAULT_TARGET_PER_CATEGORY,
     DEFAULT_TARGET_TOTAL,
+    MANIFEST_FILENAME,
+    PII_SCAN_FILENAME,
     SMOKE_DEFAULT_PER_CATEGORY,
 )
 from app.training.phase11d_a.dataset_prep import (
+    _write_json,
+    build_dataset_manifest,
+    build_pii_scan_report,
     build_validated_record,
     create_dry_run_scaffold,
     is_near_duplicate,
     normalize_example_text,
+    normalize_teacher_validation_error,
     parse_category_teacher_response,
     write_live_outputs,
     write_smoke_outputs,
 )
-from app.training.phase11d_a.teacher_client import DeepSeekCategoryTeacherClient
+from app.training.phase11d_a.teacher_client import DeepSeekCategoryTeacherClient, TeacherValidationError
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
@@ -118,6 +127,12 @@ def main() -> int:
 def _run_smoke(args: argparse.Namespace, output_root: Path) -> int:
     smoke_per_category: int = args.smoke_per_category
 
+    # Ensure stdout can handle Unicode on Windows.
+    try:
+        sys.stdout.reconfigure(encoding='utf-8')
+    except (AttributeError, ValueError):
+        pass
+
     client = DeepSeekCategoryTeacherClient()
     client.ensure_ready_or_exit()
 
@@ -125,6 +140,9 @@ def _run_smoke(args: argparse.Namespace, output_root: Path) -> int:
     ordinal = 1
     existing_normalized: set[str] = set()
     records = []
+    rejected_batch_count = 0
+    rejection_reasons: Counter[str] = Counter()
+    smoke_target_met = True
 
     for category in ALLOWED_CATEGORIES:
         for locale, post_type, target_count in _smoke_bucket_plan_for_category(smoke_per_category):
@@ -132,20 +150,29 @@ def _run_smoke(args: argparse.Namespace, output_root: Path) -> int:
             batch_index = 1
             while collected < target_count and batch_index <= args.max_batches_per_bucket:
                 request_count = min(args.batch_size, target_count - collected)
-                raw_content = client.generate_examples(
-                    category=category,
-                    locale=locale,
-                    post_type=post_type,
-                    count=request_count,
-                    batch_index=batch_index,
-                )
-                teacher_calls += 1
-                examples = parse_category_teacher_response(
-                    raw_content=raw_content,
-                    expected_category=category,
-                    expected_locale=locale,
-                    expected_post_type=post_type,
-                )
+                try:
+                    raw_content = client.generate_examples(
+                        category=category,
+                        locale=locale,
+                        post_type=post_type,
+                        count=request_count,
+                        batch_index=batch_index,
+                    )
+                    teacher_calls += 1
+                    examples = parse_category_teacher_response(
+                        raw_content=raw_content,
+                        expected_category=category,
+                        expected_locale=locale,
+                        expected_post_type=post_type,
+                    )
+                except TeacherValidationError as exc:
+                    teacher_calls += 1
+                    rejected_batch_count += 1
+                    code = normalize_teacher_validation_error(exc)
+                    rejection_reasons[code] += 1
+                    batch_index += 1
+                    continue
+
                 for example in examples:
                     if is_near_duplicate(example.input_text, existing_normalized):
                         continue
@@ -158,11 +185,17 @@ def _run_smoke(args: argparse.Namespace, output_root: Path) -> int:
                 batch_index += 1
 
             if collected < target_count:
-                raise SystemExit(
-                    f"[SMOKE] Unable to reach target count for category={category} locale={locale} "
-                    f"post_type={post_type}. Collected {collected}/{target_count} after "
-                    f"{args.max_batches_per_bucket} batches."
-                )
+                smoke_target_met = False
+
+    if rejection_reasons:
+        print(
+            "[SMOKE] Teacher batch rejections summary:\n"
+            + "\n".join(
+                f"  - [{count}x] {reason}"
+                for reason, count in rejection_reasons.most_common()
+            )
+            + f"\n  Total rejected batches: {rejected_batch_count}"
+        )
 
     manifest = write_smoke_outputs(
         records=records,
@@ -170,8 +203,21 @@ def _run_smoke(args: argparse.Namespace, output_root: Path) -> int:
         smoke_per_category=smoke_per_category,
         split_seed=args.split_seed,
         teacher_calls=teacher_calls,
+        accepted_count=len(records),
+        rejected_batch_count=rejected_batch_count,
+        rejection_reasons=dict(rejection_reasons),
+        smoke_target_met=smoke_target_met,
     )
     print(json.dumps(manifest, ensure_ascii=False, indent=2))
+
+    if not smoke_target_met:
+        total_target = smoke_per_category * len(ALLOWED_CATEGORIES)
+        print(
+            f"[SMOKE] Target not met: collected {len(records)}/{total_target} records. "
+            f"Exiting non-zero. Output written to {manifest.get('smoke_dir', str(output_root))}"
+        )
+        return 1
+
     return 0
 
 
@@ -188,26 +234,38 @@ def _run_live(
     ordinal = 1
     existing_normalized: set[str] = set()
     records = []
+    rejected_batch_count = 0
+    rejection_reasons: Counter[str] = Counter()
+
     for category in ALLOWED_CATEGORIES:
         for locale, post_type, target_count in _bucket_plan_for_category():
             collected = 0
             batch_index = 1
             while collected < target_count and batch_index <= args.max_batches_per_bucket:
                 request_count = min(args.batch_size, target_count - collected)
-                raw_content = client.generate_examples(
-                    category=category,
-                    locale=locale,
-                    post_type=post_type,
-                    count=request_count,
-                    batch_index=batch_index,
-                )
-                teacher_calls += 1
-                examples = parse_category_teacher_response(
-                    raw_content=raw_content,
-                    expected_category=category,
-                    expected_locale=locale,
-                    expected_post_type=post_type,
-                )
+                try:
+                    raw_content = client.generate_examples(
+                        category=category,
+                        locale=locale,
+                        post_type=post_type,
+                        count=request_count,
+                        batch_index=batch_index,
+                    )
+                    teacher_calls += 1
+                    examples = parse_category_teacher_response(
+                        raw_content=raw_content,
+                        expected_category=category,
+                        expected_locale=locale,
+                        expected_post_type=post_type,
+                    )
+                except TeacherValidationError as exc:
+                    teacher_calls += 1
+                    rejected_batch_count += 1
+                    code = normalize_teacher_validation_error(exc)
+                    rejection_reasons[code] += 1
+                    batch_index += 1
+                    continue
+
                 for example in examples:
                     if is_near_duplicate(example.input_text, existing_normalized):
                         continue
@@ -220,24 +278,95 @@ def _run_live(
                 batch_index += 1
 
             if collected < target_count:
-                raise SystemExit(
-                    f"Unable to reach target count for category={category} locale={locale} post_type={post_type}. "
-                    f"Collected {collected}/{target_count} after {args.max_batches_per_bucket} batches."
+                print(
+                    f"[LIVE] Bucket target not met: category={category} locale={locale} "
+                    f"post_type={post_type}: collected {collected}/{target_count} "
+                    f"after {args.max_batches_per_bucket} batches."
                 )
 
-    if len(records) != DEFAULT_TARGET_TOTAL:
-        raise SystemExit(f"Validated record count mismatch: got {len(records)}, expected {DEFAULT_TARGET_TOTAL}")
+    if rejection_reasons:
+        print(
+            "[LIVE] Teacher batch rejections summary:\n"
+            + "\n".join(
+                f"  - [{count}x] {reason}"
+                for reason, count in rejection_reasons.most_common()
+            )
+            + f"\n  Total rejected batches: {rejected_batch_count}"
+        )
 
-    manifest = write_live_outputs(
+    if len(records) == DEFAULT_TARGET_TOTAL:
+        manifest = write_live_outputs(
+            records=records,
+            output_root=output_root,
+            dataset_dir=dataset_dir,
+            kaggle_bundle_dir=kaggle_bundle_dir,
+            split_seed=args.split_seed,
+            teacher_calls=teacher_calls,
+            validation_passed=True,
+            rejected_batch_count=rejected_batch_count,
+            rejection_reasons=dict(rejection_reasons),
+        )
+        print(json.dumps(manifest, ensure_ascii=False, indent=2))
+        return 0
+
+    # Failure path: target not met. Write partial failure report.
+    print(f"[LIVE] Target not met: collected {len(records)}/{DEFAULT_TARGET_TOTAL} records. "
+          f"Writing failure report to {dataset_dir}")
+
+    _write_failure_live_report(
         records=records,
         output_root=output_root,
         dataset_dir=dataset_dir,
         kaggle_bundle_dir=kaggle_bundle_dir,
         split_seed=args.split_seed,
         teacher_calls=teacher_calls,
+        rejected_batch_count=rejected_batch_count,
+        rejection_reasons=dict(rejection_reasons),
     )
+    return 1
+
+
+def _write_failure_live_report(
+    *,
+    records: list,
+    output_root: Path,
+    dataset_dir: Path,
+    kaggle_bundle_dir: Path,
+    split_seed: int,
+    teacher_calls: int,
+    rejected_batch_count: int = 0,
+    rejection_reasons: dict[str, int] | None = None,
+) -> None:
+    """Write a partial failure manifest when --live-teacher cannot reach 490 records.
+
+    Writes all validated records along with a manifest marked validation_passed=false
+    and split_frozen=false so the run can be inspected and retried.
+    """
+    dataset_dir.mkdir(parents=True, exist_ok=True)
+    kaggle_bundle_dir.mkdir(parents=True, exist_ok=True)
+
+    dataset_payload = [record.model_dump() for record in records]
+    pii_report = build_pii_scan_report(records, mode="live_failure")
+
+    manifest = build_dataset_manifest(
+        mode="live_failure",
+        output_root=output_root,
+        dataset_dir=dataset_dir,
+        kaggle_bundle_dir=kaggle_bundle_dir,
+        split_seed=split_seed,
+        generated_records=len(records),
+        teacher_calls=teacher_calls,
+        split_frozen=False,
+        validation_passed=False,
+    )
+    manifest["rejected_batch_count"] = rejected_batch_count
+    manifest["rejection_reasons"] = rejection_reasons or {}
+
+    _write_json(dataset_dir / DATASET_FILENAME, dataset_payload)
+    _write_json(dataset_dir / MANIFEST_FILENAME, manifest)
+    _write_json(dataset_dir / PII_SCAN_FILENAME, pii_report)
+
     print(json.dumps(manifest, ensure_ascii=False, indent=2))
-    return 0
 
 
 def _bucket_plan_for_category() -> list[tuple[str, str, int]]:
