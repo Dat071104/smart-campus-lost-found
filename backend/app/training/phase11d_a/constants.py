@@ -1,0 +1,58 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+
+ALLOWED_TASK = "suggest_category"
+ALLOWED_CATEGORIES = (
+    "student_card",
+    "wallet",
+    "phone",
+    "key",
+    "electronics",
+    "vehicle_related",
+    "other",
+)
+ALLOWED_LOCALES = ("vi", "en")
+ALLOWED_POST_TYPES = ("lost", "found")
+DEFAULT_SPLIT_SEED = 11
+DEFAULT_TARGET_PER_CATEGORY = 70
+DEFAULT_VI_COUNT_PER_CATEGORY = 50
+DEFAULT_TARGET_TOTAL = len(ALLOWED_CATEGORIES) * DEFAULT_TARGET_PER_CATEGORY
+DEFAULT_TEACHER_MODEL = "deepseek-v4-pro"
+PROMPT_VERSION = "phase11d_a_category_teacher_v1"
+
+DEFAULT_OUTPUT_ROOT = Path(r"D:\LNF_external_runs\phase11d_a")
+DEFAULT_DATASET_DIR = DEFAULT_OUTPUT_ROOT / "dataset"
+DEFAULT_KAGGLE_BUNDLE_DIR = DEFAULT_OUTPUT_ROOT / "kaggle_bundle"
+
+DATASET_FILENAME = "category_synth_validated_490.json"
+TRAIN_FILENAME = "train.json"
+VAL_FILENAME = "val.json"
+HELDOUT_FILENAME = "heldout.json"
+MANIFEST_FILENAME = "dataset_manifest.json"
+PII_SCAN_FILENAME = "pii_scan_report.json"
+SPLIT_REPORT_FILENAME = "split_report.md"
+DATASET_INFO_FILENAME = "dataset_info.json"
+KAGGLE_METADATA_TEMPLATE_FILENAME = "kaggle_dataset_metadata_template.json"
+
+LLAMAFACTORY_DATASET_NAME = "phase11d_a_category_train"
+LLAMAFACTORY_VAL_NAME = "phase11d_a_category_val"
+LLAMAFACTORY_HELDOUT_NAME = "phase11d_a_category_heldout"
+
+SYSTEM_PROMPT = (
+    "You generate synthetic campus lost-and-found category training examples only. "
+    "Use fictional details, never real people or institutions, and never include PII. "
+    "Return strict JSON only with no markdown or explanation."
+)
+
+PROMPT_RULES = (
+    "Task: suggest_category only.",
+    "Allowed categories: student_card, wallet, phone, key, electronics, vehicle_related, other.",
+    "Allowed locales: vi, en.",
+    "Allowed post_type values: lost, found.",
+    "Campus context only: classrooms, libraries, cafeterias, hallways, dorm study areas, parking lots, bus stops, school gates.",
+    "No names, no phone numbers, no emails, no student IDs, no citizen IDs, no license plates, no room-specific delivery instructions, no social handles.",
+    "No extra keys, no prose, no apology, no notes outside JSON.",
+    "Every input_text must be at least 12 characters, natural sounding, and distinct from the others in the batch.",
+)

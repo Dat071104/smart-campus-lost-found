@@ -18,6 +18,19 @@
 | Held-out eval | _TBD_ | 11 | 10% — never used for training |
 | **Total** | **300–500** | 11 | All synthetic, no real user data |
 
+Generation / validation / split artifact checks:
+
+| Field | Value |
+|---|---|
+| Synthetic generator mode | _TBD_ (`dry_run` or `live`) |
+| DeepSeek teacher approved before live call | _TBD_ |
+| Prompt version | _TBD_ |
+| Validated dataset file | _TBD_ |
+| PII scan report | _TBD_ |
+| Split report | _TBD_ |
+| Held-out split frozen after first live split | _TBD_ |
+| Kaggle bundle metadata template prepared | _TBD_ |
+
 Category distribution (to be filled after generation):
 
 | Category | Train | Validation | Held-out |
