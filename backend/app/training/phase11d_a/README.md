@@ -8,6 +8,8 @@ This directory contains the synthetic-only dataset preparation flow for
 - Task locked to `suggest_category`
 - Base model locked to `Qwen/Qwen2.5-7B-Instruct`
 - Teacher locked to DeepSeek with `DEEPSEEK_API_KEY` from environment only
+- Teacher model configurable via `--teacher-model` flag or `DEEPSEEK_TEACHER_MODEL` env var
+  (default: `deepseek-v4-pro`; allowed: `deepseek-v4-pro`, `deepseek-v4-flash`)
 - Target dataset locked to `490` validated examples (`70` per category)
 - Split locked to `80/10/10` with `split_seed=11`
 - Output locked outside the repo at `D:\LNF_external_runs\phase11d_a`
@@ -19,6 +21,7 @@ This directory contains the synthetic-only dataset preparation flow for
 - Unknown category, empty fields, PII, names, duplicates, and near-duplicates are rejected.
 - Held-out split becomes frozen after the first successful live write.
 - No runtime integration, no training run, no adapter merge, no model artifacts in repo.
+- API key is NEVER written to files, logs, manifests, or tests. Shell environment only.
 
 ## Commands
 
@@ -34,6 +37,80 @@ Live synthetic generation after explicit approval:
 $env:DEEPSEEK_API_KEY='set-in-shell-only'
 .\backend\.venv\Scripts\python -m app.training.phase11d_a.prepare_category_dataset --live-teacher
 ```
+
+## Configurable Teacher Model
+
+Override teacher model via env (shell session only — never set in files or tests):
+
+```powershell
+$env:DEEPSEEK_TEACHER_MODEL='deepseek-v4-flash'
+$env:DEEPSEEK_API_KEY='set-in-shell-only'
+.\backend\.venv\Scripts\python -m app.training.phase11d_a.prepare_category_dataset --live-teacher
+```
+
+Or via CLI flag:
+
+```powershell
+$env:DEEPSEEK_API_KEY='set-in-shell-only'
+.\backend\.venv\Scripts\python -m app.training.phase11d_a.prepare_category_dataset --live-teacher --teacher-model deepseek-v4-flash
+```
+
+Allowed values: `deepseek-v4-pro` (default), `deepseek-v4-flash`.
+Any other value raises a `SystemExit` before any API call is made.
+
+## Top-Up / Resume Mode
+
+If a `--live-teacher` run wrote a `live_failure` manifest (e.g., 435/490 records collected),
+use `--resume-live-failure` (alias `--top-up-live`) to generate only the missing records.
+
+**Preconditions checked automatically:**
+- Manifest must exist with `mode=live_failure`
+- `split_frozen` must be `false`
+- Existing dataset must be non-empty and validate cleanly
+
+**Run top-up with default model (deepseek-v4-pro):**
+
+```powershell
+$env:DEEPSEEK_API_KEY='set-in-shell-only'
+.\backend\.venv\Scripts\python -m app.training.phase11d_a.prepare_category_dataset --resume-live-failure
+```
+
+**Run top-up with deepseek-v4-flash (faster, lower cost):**
+
+```powershell
+$env:DEEPSEEK_TEACHER_MODEL='deepseek-v4-flash'
+$env:DEEPSEEK_API_KEY='set-in-shell-only'
+.\backend\.venv\Scripts\python -m app.training.phase11d_a.prepare_category_dataset --resume-live-failure
+```
+
+Or equivalently:
+
+```powershell
+$env:DEEPSEEK_API_KEY='set-in-shell-only'
+.\backend\.venv\Scripts\python -m app.training.phase11d_a.prepare_category_dataset --resume-live-failure --teacher-model deepseek-v4-flash
+```
+
+**Verify manifest, split, and PII report after top-up:**
+
+```powershell
+# Check manifest: validation_passed and split_frozen must both be true
+Get-Content D:\LNF_external_runs\phase11d_a\dataset\dataset_manifest.json | python -c "import sys,json; m=json.load(sys.stdin); print('OK' if m['validation_passed'] and m['split_frozen'] and m['generated_records']==490 else 'FAIL', m['generated_records'], m['validation_passed'], m['split_frozen'])"
+
+# Check PII report: issues_found must be 0
+Get-Content D:\LNF_external_runs\phase11d_a\dataset\pii_scan_report.json | python -c "import sys,json; r=json.load(sys.stdin); print('PII OK' if r['issues_found']==0 else 'PII FAIL', r['issues_found'])"
+
+# Check dataset record count
+Get-Content D:\LNF_external_runs\phase11d_a\dataset\category_synth_validated_490.json | python -c "import sys,json; d=json.load(sys.stdin); print(f'{len(d)} records')"
+
+# Check split report
+Get-Content D:\LNF_external_runs\phase11d_a\dataset\split_report.md
+```
+
+**If top-up still fails (target not met):**
+
+The command exits `1` and writes an updated `live_failure` manifest with the new
+`generated_records` count and cumulative rejection summary. Re-run the same command
+until exit code is `0` or investigate rejection reasons in the manifest.
 
 ## External Artifacts
 
@@ -106,6 +183,6 @@ $env:DEEPSEEK_API_KEY='set-in-shell-only'
 
 ### Mutual exclusions
 
-`--smoke-live-teacher` cannot be combined with `--dry-run` or `--live-teacher`.
-The `--target-per-category` guard still rejects any value other than `70` even
-in smoke mode.
+`--smoke-live-teacher`, `--dry-run`, `--live-teacher`, and `--resume-live-failure` are
+mutually exclusive; pass exactly one at a time.
+The `--target-per-category` guard still rejects any value other than `70` in all modes.

@@ -8,6 +8,7 @@ from pathlib import Path
 
 from app.training.phase11d_a.constants import (
     ALLOWED_CATEGORIES,
+    ALLOWED_TEACHER_MODELS,
     DATASET_FILENAME,
     DEFAULT_DATASET_DIR,
     DEFAULT_KAGGLE_BUNDLE_DIR,
@@ -15,24 +16,33 @@ from app.training.phase11d_a.constants import (
     DEFAULT_SPLIT_SEED,
     DEFAULT_TARGET_PER_CATEGORY,
     DEFAULT_TARGET_TOTAL,
+    DEFAULT_TEACHER_MODEL,
     MANIFEST_FILENAME,
     PII_SCAN_FILENAME,
     SMOKE_DEFAULT_PER_CATEGORY,
 )
 from app.training.phase11d_a.dataset_prep import (
+    TopUpNotAllowedError,
     _write_json,
     build_dataset_manifest,
     build_pii_scan_report,
     build_validated_record,
+    compute_missing_buckets,
     create_dry_run_scaffold,
     is_near_duplicate,
+    load_partial_live_dataset,
     normalize_example_text,
     normalize_teacher_validation_error,
     parse_category_teacher_response,
     write_live_outputs,
     write_smoke_outputs,
 )
-from app.training.phase11d_a.teacher_client import DeepSeekCategoryTeacherClient, TeacherValidationError
+from app.training.phase11d_a.teacher_client import (
+    DeepSeekCategoryTeacherClient,
+    DeepSeekTeacherConfig,
+    TeacherConfigError,
+    TeacherValidationError,
+)
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
@@ -48,6 +58,34 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--live-teacher", action="store_true", help="Call DeepSeek to generate synthetic examples.")
     parser.add_argument("--batch-size", type=int, default=5)
     parser.add_argument("--max-batches-per-bucket", type=int, default=12)
+    # ------------------------------------------------------------------
+    # Configurable teacher model (no API key allowed here).
+    # ------------------------------------------------------------------
+    parser.add_argument(
+        "--teacher-model",
+        type=str,
+        default=None,
+        metavar="MODEL",
+        help=(
+            f"Override DeepSeek teacher model. Allowed: {', '.join(ALLOWED_TEACHER_MODELS)}. "
+            f"Env fallback: DEEPSEEK_TEACHER_MODEL. Default: {DEFAULT_TEACHER_MODEL}."
+        ),
+    )
+    # ------------------------------------------------------------------
+    # Top-up / resume flags.
+    # ------------------------------------------------------------------
+    parser.add_argument(
+        "--resume-live-failure",
+        "--top-up-live",
+        dest="resume_live_failure",
+        action="store_true",
+        help=(
+            "Resume a previous --live-teacher run that wrote a live_failure manifest. "
+            "Reads existing partial dataset, computes missing bucket records, and "
+            "generates only what is needed to reach 490 accepted records. "
+            "Refuses if split_frozen=true or no live_failure manifest exists."
+        ),
+    )
     # ------------------------------------------------------------------
     # Smoke-mode flags — separate from official generation path.
     # ------------------------------------------------------------------
@@ -88,12 +126,26 @@ def main() -> int:
         )
 
     # ------------------------------------------------------------------
+    # Teacher model validation — resolve before any API call.
+    # ------------------------------------------------------------------
+    try:
+        teacher_config = DeepSeekTeacherConfig.from_env(model_override=args.teacher_model)
+    except TeacherConfigError as exc:
+        raise SystemExit(str(exc)) from exc
+
+    # ------------------------------------------------------------------
     # Mutual-exclusion guards.
     # ------------------------------------------------------------------
-    active_modes = sum([bool(args.live_teacher), bool(args.dry_run), bool(args.smoke_live_teacher)])
+    active_modes = sum([
+        bool(args.live_teacher),
+        bool(args.dry_run),
+        bool(args.smoke_live_teacher),
+        bool(args.resume_live_failure),
+    ])
     if active_modes > 1:
         raise SystemExit(
-            "Choose exactly one mode: --dry-run, --live-teacher, or --smoke-live-teacher."
+            "Choose exactly one mode: --dry-run, --live-teacher, --smoke-live-teacher, "
+            "or --resume-live-failure / --top-up-live."
         )
 
     if args.smoke_per_category != SMOKE_DEFAULT_PER_CATEGORY and not args.smoke_live_teacher:
@@ -102,7 +154,7 @@ def main() -> int:
     # ------------------------------------------------------------------
     # Dry-run (default safe path).
     # ------------------------------------------------------------------
-    if not args.live_teacher and not args.smoke_live_teacher:
+    if not args.live_teacher and not args.smoke_live_teacher and not args.resume_live_failure:
         manifest = create_dry_run_scaffold(
             output_root=output_root,
             dataset_dir=dataset_dir,
@@ -116,15 +168,21 @@ def main() -> int:
     # Smoke live-teacher path.
     # ------------------------------------------------------------------
     if args.smoke_live_teacher:
-        return _run_smoke(args, output_root)
+        return _run_smoke(args, output_root, teacher_config)
+
+    # ------------------------------------------------------------------
+    # Top-up / resume path.
+    # ------------------------------------------------------------------
+    if args.resume_live_failure:
+        return _run_topup(args, output_root, dataset_dir, kaggle_bundle_dir, teacher_config)
 
     # ------------------------------------------------------------------
     # Official live-teacher path.
     # ------------------------------------------------------------------
-    return _run_live(args, output_root, dataset_dir, kaggle_bundle_dir)
+    return _run_live(args, output_root, dataset_dir, kaggle_bundle_dir, teacher_config)
 
 
-def _run_smoke(args: argparse.Namespace, output_root: Path) -> int:
+def _run_smoke(args: argparse.Namespace, output_root: Path, teacher_config: DeepSeekTeacherConfig) -> int:
     smoke_per_category: int = args.smoke_per_category
 
     # Ensure stdout can handle Unicode on Windows.
@@ -133,7 +191,7 @@ def _run_smoke(args: argparse.Namespace, output_root: Path) -> int:
     except (AttributeError, ValueError):
         pass
 
-    client = DeepSeekCategoryTeacherClient()
+    client = DeepSeekCategoryTeacherClient(config=teacher_config)
     client.ensure_ready_or_exit()
 
     teacher_calls = 0
@@ -226,8 +284,9 @@ def _run_live(
     output_root: Path,
     dataset_dir: Path,
     kaggle_bundle_dir: Path,
+    teacher_config: DeepSeekTeacherConfig,
 ) -> int:
-    client = DeepSeekCategoryTeacherClient()
+    client = DeepSeekCategoryTeacherClient(config=teacher_config)
     client.ensure_ready_or_exit()
 
     teacher_calls = 0
@@ -322,6 +381,7 @@ def _run_live(
         teacher_calls=teacher_calls,
         rejected_batch_count=rejected_batch_count,
         rejection_reasons=dict(rejection_reasons),
+        teacher_model=teacher_config.model,
     )
     return 1
 
@@ -336,6 +396,7 @@ def _write_failure_live_report(
     teacher_calls: int,
     rejected_batch_count: int = 0,
     rejection_reasons: dict[str, int] | None = None,
+    teacher_model: str = "deepseek-v4-pro",
 ) -> None:
     """Write a partial failure manifest when --live-teacher cannot reach 490 records.
 
@@ -358,6 +419,7 @@ def _write_failure_live_report(
         teacher_calls=teacher_calls,
         split_frozen=False,
         validation_passed=False,
+        teacher_model=teacher_model,
     )
     manifest["rejected_batch_count"] = rejected_batch_count
     manifest["rejection_reasons"] = rejection_reasons or {}
@@ -367,6 +429,182 @@ def _write_failure_live_report(
     _write_json(dataset_dir / PII_SCAN_FILENAME, pii_report)
 
     print(json.dumps(manifest, ensure_ascii=False, indent=2))
+
+
+def _run_topup(
+    args: argparse.Namespace,
+    output_root: Path,
+    dataset_dir: Path,
+    kaggle_bundle_dir: Path,
+    teacher_config: DeepSeekTeacherConfig,
+) -> int:
+    """Top-up / resume a partial live_failure run.
+
+    Reads the existing partial dataset, computes missing buckets versus the
+    official target distribution, generates only the missing records, then
+    either writes a successful live manifest (validation_passed=True,
+    split_frozen=True, exactly 490 records) or an updated live_failure
+    manifest with the new accepted count and rejection summary.
+
+    Guards:
+    * Refuses if no live_failure manifest exists.
+    * Refuses if split_frozen=True.
+    * target_per_category=70 is never reduced.
+    * All existing validation (parser, PII, near-duplicate, schema) is reused.
+    """
+    try:
+        sys.stdout.reconfigure(encoding='utf-8')
+    except (AttributeError, ValueError):
+        pass
+
+    # --- Precondition checks ---
+    try:
+        existing_records, old_manifest = load_partial_live_dataset(dataset_dir)
+    except TopUpNotAllowedError as exc:
+        raise SystemExit(f"[TOP-UP] Refused: {exc}") from exc
+
+    missing_buckets = compute_missing_buckets(existing_records)
+    total_needed = sum(gap for _, _, _, gap in missing_buckets)
+    print(
+        f"[TOP-UP] Existing records: {len(existing_records)}. "
+        f"Still needed: {total_needed} across {len(missing_buckets)} bucket(s)."
+    )
+    if not missing_buckets:
+        print("[TOP-UP] All buckets already at target. No generation needed.")
+        return 0
+
+    client = DeepSeekCategoryTeacherClient(config=teacher_config)
+    client.ensure_ready_or_exit()
+
+    # Seed existing normalized texts for duplicate detection.
+    existing_normalized: set[str] = {
+        normalize_example_text(r.input_text) for r in existing_records
+    }
+
+    # Next ordinal continues from existing dataset length.
+    ordinal = len(existing_records) + 1
+    new_records: list = []
+    teacher_calls = 0
+    rejected_batch_count = 0
+    rejection_reasons: Counter[str] = Counter()
+
+    # "Difficult" bucket keys that benefit from the safe prompt variant.
+    _DIFFICULT_BUCKETS: set[str] = {
+        "wallet|vi|lost",
+        "phone|vi|found",
+        "key|vi|found",
+        "vehicle_related|vi|lost",
+        "vehicle_related|vi|found",
+    }
+
+    for category, locale, post_type, gap in missing_buckets:
+        bucket_key = f"{category}|{locale}|{post_type}"
+        use_safe_variant = bucket_key in _DIFFICULT_BUCKETS
+        collected = 0
+        batch_index = 1
+        while collected < gap and batch_index <= args.max_batches_per_bucket:
+            request_count = min(args.batch_size, gap - collected)
+            try:
+                raw_content = client.generate_examples(
+                    category=category,
+                    locale=locale,
+                    post_type=post_type,
+                    count=request_count,
+                    batch_index=batch_index,
+                    safe_variant=use_safe_variant,
+                )
+                teacher_calls += 1
+                examples = parse_category_teacher_response(
+                    raw_content=raw_content,
+                    expected_category=category,
+                    expected_locale=locale,
+                    expected_post_type=post_type,
+                )
+            except TeacherValidationError as exc:
+                teacher_calls += 1
+                rejected_batch_count += 1
+                code = normalize_teacher_validation_error(exc)
+                rejection_reasons[code] += 1
+                batch_index += 1
+                continue
+
+            for example in examples:
+                if is_near_duplicate(example.input_text, existing_normalized):
+                    continue
+                new_records.append(
+                    build_validated_record(
+                        ordinal=ordinal,
+                        example=example,
+                        teacher_model=teacher_config.model,
+                    )
+                )
+                existing_normalized.add(normalize_example_text(example.input_text))
+                ordinal += 1
+                collected += 1
+                if collected >= gap:
+                    break
+            batch_index += 1
+
+        if collected < gap:
+            print(
+                f"[TOP-UP] Bucket shortfall: category={category} locale={locale} "
+                f"post_type={post_type}: collected {collected}/{gap} "
+                f"after {args.max_batches_per_bucket} batches."
+            )
+
+    if rejection_reasons:
+        print(
+            "[TOP-UP] Teacher batch rejections summary:\n"
+            + "\n".join(
+                f"  - [{count}x] {reason}"
+                for reason, count in rejection_reasons.most_common()
+            )
+            + f"\n  Total rejected batches: {rejected_batch_count}"
+        )
+
+    all_records = existing_records + new_records
+    cumulative_teacher_calls = old_manifest.get("teacher_calls", 0) + teacher_calls
+    cumulative_rejected = old_manifest.get("rejected_batch_count", 0) + rejected_batch_count
+    cumulative_reasons: dict[str, int] = dict(old_manifest.get("rejection_reasons", {}))
+    for code, count in rejection_reasons.items():
+        cumulative_reasons[code] = cumulative_reasons.get(code, 0) + count
+
+    if len(all_records) == DEFAULT_TARGET_TOTAL:
+        manifest = write_live_outputs(
+            records=all_records,
+            output_root=output_root,
+            dataset_dir=dataset_dir,
+            kaggle_bundle_dir=kaggle_bundle_dir,
+            split_seed=args.split_seed,
+            teacher_calls=cumulative_teacher_calls,
+            validation_passed=True,
+            rejected_batch_count=cumulative_rejected,
+            rejection_reasons=cumulative_reasons,
+        )
+        print(json.dumps(manifest, ensure_ascii=False, indent=2))
+        print(
+            f"[TOP-UP] SUCCESS: {len(all_records)}/{DEFAULT_TARGET_TOTAL} records accepted. "
+            "split_frozen=true written."
+        )
+        return 0
+
+    # Still not at target. Write updated live_failure manifest.
+    print(
+        f"[TOP-UP] Target not met: {len(all_records)}/{DEFAULT_TARGET_TOTAL} after top-up. "
+        f"Writing updated live_failure manifest to {dataset_dir}."
+    )
+    _write_failure_live_report(
+        records=all_records,
+        output_root=output_root,
+        dataset_dir=dataset_dir,
+        kaggle_bundle_dir=kaggle_bundle_dir,
+        split_seed=args.split_seed,
+        teacher_calls=cumulative_teacher_calls,
+        rejected_batch_count=cumulative_rejected,
+        rejection_reasons=cumulative_reasons,
+        teacher_model=teacher_config.model,
+    )
+    return 1
 
 
 def _bucket_plan_for_category() -> list[tuple[str, str, int]]:

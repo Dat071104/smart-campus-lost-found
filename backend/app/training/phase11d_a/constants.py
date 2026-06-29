@@ -20,7 +20,17 @@ DEFAULT_TARGET_PER_CATEGORY = 70
 DEFAULT_VI_COUNT_PER_CATEGORY = 50
 DEFAULT_TARGET_TOTAL = len(ALLOWED_CATEGORIES) * DEFAULT_TARGET_PER_CATEGORY
 DEFAULT_TEACHER_MODEL = "deepseek-v4-pro"
+ALLOWED_TEACHER_MODELS = ("deepseek-v4-pro", "deepseek-v4-flash")
 PROMPT_VERSION = "phase11d_a_category_teacher_v1"
+# Safer prompt variant for difficult buckets: neutral item-only descriptions,
+# avoids first-person pronouns and contact/ownership phrases.
+SAFE_PROMPT_VARIANT = (
+    "IMPORTANT: Write neutral item-only descriptions only. "
+    "Do NOT use: tôi, mình, my, I, me, liên hệ, nhận lại, của bạn, của tôi, owner name, "
+    "contact, call, claim, please contact, or any ownership/contact phrase. "
+    "Example safe style: 'Một ví màu đen được tìm thấy gần căn tin.' "
+    "Every input_text must describe only the item and location."
+)
 
 DEFAULT_OUTPUT_ROOT = Path(r"D:\LNF_external_runs\phase11d_a")
 DEFAULT_DATASET_DIR = DEFAULT_OUTPUT_ROOT / "dataset"

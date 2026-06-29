@@ -415,13 +415,14 @@ def build_dataset_manifest(
     teacher_calls: int = 0,
     split_frozen: bool = False,
     validation_passed: bool = False,
+    teacher_model: str = DEFAULT_TEACHER_MODEL,
 ) -> dict[str, Any]:
     return {
         "phase": "11D-A",
         "task": ALLOWED_TASK,
         "mode": mode,
         "teacher_approved": mode == "live",
-        "teacher_model": DEFAULT_TEACHER_MODEL,
+        "teacher_model": teacher_model,
         "prompt_version": PROMPT_VERSION,
         "base_model": "Qwen/Qwen2.5-7B-Instruct",
         "target_total": target_total,
@@ -620,6 +621,141 @@ def write_live_outputs(
     _write_json(dataset_dir / DATASET_INFO_FILENAME, build_dataset_info())
     _write_json(kaggle_bundle_dir / KAGGLE_METADATA_TEMPLATE_FILENAME, build_kaggle_metadata_template(title_suffix="live"))
     return manifest
+
+
+# ---------------------------------------------------------------------------
+# Top-up / resume helpers — used by --resume-live-failure / --top-up-live.
+# ---------------------------------------------------------------------------
+
+class TopUpNotAllowedError(RuntimeError):
+    """Raised when top-up conditions are not met."""
+
+
+def _bucket_key(category: str, locale: str, post_type: str) -> str:
+    return f"{category}|{locale}|{post_type}"
+
+
+def compute_missing_buckets(
+    existing_records: list[CategoryDatasetRecord],
+    *,
+    target_per_category: int = DEFAULT_TARGET_PER_CATEGORY,
+    vi_per_category: int = DEFAULT_VI_COUNT_PER_CATEGORY,
+) -> list[tuple[str, str, str, int]]:
+    """Compute the list of (category, locale, post_type, missing_count) tuples.
+
+    Compares the actual distribution in ``existing_records`` against the
+    official target distribution to find how many records are still needed
+    per sub-bucket. Returns only buckets where ``missing_count > 0``.
+
+    Args:
+        existing_records: Already-validated records from the partial dataset.
+        target_per_category: Official per-category quota (must stay at 70).
+        vi_per_category: Target Vietnamese records per category.
+
+    Returns:
+        List of (category, locale, post_type, missing_count) for buckets
+        that still need records.
+    """
+    if target_per_category != DEFAULT_TARGET_PER_CATEGORY:
+        raise TopUpNotAllowedError(
+            f"target_per_category must remain {DEFAULT_TARGET_PER_CATEGORY} (got {target_per_category})."
+        )
+
+    # Build official target for every sub-bucket.
+    en_per_category = target_per_category - vi_per_category
+    target: dict[str, int] = {}
+    for cat in ALLOWED_CATEGORIES:
+        for locale, locale_total in (("vi", vi_per_category), ("en", en_per_category)):
+            half = locale_total // 2
+            remainder = locale_total - 2 * half  # 0 or 1
+            target[_bucket_key(cat, locale, "lost")] = half + remainder
+            target[_bucket_key(cat, locale, "found")] = half
+
+    # Count actual records.
+    actual: dict[str, int] = Counter(
+        _bucket_key(r.category, r.locale, r.post_type) for r in existing_records
+    )
+
+    missing: list[tuple[str, str, str, int]] = []
+    for cat in ALLOWED_CATEGORIES:
+        for locale in ALLOWED_LOCALES:
+            for post_type in ALLOWED_POST_TYPES:
+                key = _bucket_key(cat, locale, post_type)
+                gap = target.get(key, 0) - actual.get(key, 0)
+                if gap > 0:
+                    missing.append((cat, locale, post_type, gap))
+    return missing
+
+
+def load_partial_live_dataset(
+    dataset_dir: Path,
+) -> tuple[list[CategoryDatasetRecord], dict]:
+    """Load and validate an existing partial live_failure dataset.
+
+    Reads ``category_synth_validated_490.json`` and ``dataset_manifest.json``
+    from *dataset_dir* and checks top-up preconditions:
+
+    * Manifest must exist with ``mode == 'live_failure'``.
+    * ``split_frozen`` must be ``False``.
+    * Dataset file must contain at least one record.
+    * Every record must pass ``CategoryDatasetRecord`` validation.
+
+    Returns:
+        Tuple of (validated_records, manifest_dict).
+
+    Raises:
+        TopUpNotAllowedError: when any precondition fails.
+        RuntimeError: when JSON is unreadable.
+    """
+    manifest_path = dataset_dir / MANIFEST_FILENAME
+    dataset_path = dataset_dir / DATASET_FILENAME
+
+    if not manifest_path.exists():
+        raise TopUpNotAllowedError(
+            f"No live_failure manifest found at {manifest_path}. "
+            "Run --live-teacher first to generate the initial partial dataset."
+        )
+
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise RuntimeError(f"Manifest JSON is invalid: {manifest_path}") from exc
+
+    if manifest.get("mode") != "live_failure":
+        raise TopUpNotAllowedError(
+            f"Top-up only allowed when manifest mode is 'live_failure' "
+            f"(current mode: '{manifest.get('mode', 'unknown')}')."
+        )
+
+    if manifest.get("split_frozen") is True:
+        raise TopUpNotAllowedError(
+            "Top-up refused: split_frozen=true in existing manifest. "
+            "The held-out split is already frozen — no further records can be added."
+        )
+
+    if not dataset_path.exists():
+        raise TopUpNotAllowedError(
+            f"Dataset file not found at {dataset_path}. Cannot resume without existing records."
+        )
+
+    try:
+        raw_records = json.loads(dataset_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise RuntimeError(f"Dataset JSON is invalid: {dataset_path}") from exc
+
+    if not isinstance(raw_records, list) or not raw_records:
+        raise TopUpNotAllowedError("Existing dataset file is empty or not a list.")
+
+    validated: list[CategoryDatasetRecord] = []
+    for i, raw in enumerate(raw_records):
+        try:
+            validated.append(CategoryDatasetRecord.model_validate(raw))
+        except Exception as exc:  # noqa: BLE001
+            raise TopUpNotAllowedError(
+                f"Record #{i} failed validation during top-up load: {type(exc).__name__}"
+            ) from exc
+
+    return validated, manifest
 
 
 # ---------------------------------------------------------------------------

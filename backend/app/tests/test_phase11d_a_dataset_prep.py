@@ -9,8 +9,11 @@ sys.path.insert(0, backend_dir)
 
 from app.training.phase11d_a.constants import (
     ALLOWED_CATEGORIES,
+    DATASET_FILENAME,
     DEFAULT_TARGET_PER_CATEGORY,
     DEFAULT_TARGET_TOTAL,
+    DEFAULT_TEACHER_MODEL,
+    MANIFEST_FILENAME,
     PII_SCAN_FILENAME,
     SMOKE_DATASET_FILENAME,
     SMOKE_MANIFEST_FILENAME,
@@ -18,16 +21,21 @@ from app.training.phase11d_a.constants import (
 )
 from app.training.phase11d_a.dataset_prep import (
     CategoryTeacherExample,
+    TopUpNotAllowedError,
     build_category_split,
     build_smoke_manifest,
     build_validated_record,
+    compute_missing_buckets,
     create_dry_run_scaffold,
+    load_partial_live_dataset,
     parse_category_teacher_response,
+    write_live_outputs,
     write_smoke_outputs,
 )
 from app.training.phase11d_a.prepare_category_dataset import main as prepare_main
 from app.training.phase11d_a.teacher_client import (
     DeepSeekTeacherConfig,
+    TeacherConfigError,
     TeacherValidationError,
     build_category_generation_prompt,
 )
@@ -727,3 +735,442 @@ def test_official_live_collector_handles_teacher_validation_error(tmp_path, monk
     # Rejections should be recorded
     assert manifest.get("rejected_batch_count", 0) >= 1, "Should have recorded rejected batches"
     assert manifest["rejection_reasons"].get("raw_pii", 0) >= 1, "Should have recorded raw_pii rejection"
+
+
+# ---------------------------------------------------------------------------
+# Phase 11D-A: teacher model override, top-up / resume mode tests
+# ---------------------------------------------------------------------------
+
+
+def test_teacher_model_can_be_overridden_to_flash(monkeypatch):
+    """DeepSeekTeacherConfig.from_env must accept deepseek-v4-flash via model_override."""
+    monkeypatch.delenv("DEEPSEEK_TEACHER_MODEL", raising=False)
+    config = DeepSeekTeacherConfig.from_env(model_override="deepseek-v4-flash")
+    assert config.model == "deepseek-v4-flash"
+
+
+def test_teacher_model_env_fallback(monkeypatch):
+    """DEEPSEEK_TEACHER_MODEL env var overrides default when no CLI override given."""
+    monkeypatch.setenv("DEEPSEEK_TEACHER_MODEL", "deepseek-v4-flash")
+    config = DeepSeekTeacherConfig.from_env()
+    assert config.model == "deepseek-v4-flash"
+
+
+def test_teacher_model_default_remains_pro(monkeypatch):
+    """When neither env var nor override is set, model defaults to deepseek-v4-pro."""
+    monkeypatch.delenv("DEEPSEEK_TEACHER_MODEL", raising=False)
+    config = DeepSeekTeacherConfig.from_env()
+    assert config.model == DEFAULT_TEACHER_MODEL
+    assert config.model == "deepseek-v4-pro"
+
+
+def test_invalid_teacher_model_is_rejected(monkeypatch):
+    """from_env must raise TeacherConfigError for a model not in ALLOWED_TEACHER_MODELS."""
+    monkeypatch.delenv("DEEPSEEK_TEACHER_MODEL", raising=False)
+    with pytest.raises(TeacherConfigError, match="Invalid teacher model"):
+        DeepSeekTeacherConfig.from_env(model_override="gpt-4-turbo")
+
+
+def test_invalid_teacher_model_via_env_is_rejected(monkeypatch):
+    """Setting DEEPSEEK_TEACHER_MODEL to a disallowed value must raise TeacherConfigError."""
+    monkeypatch.setenv("DEEPSEEK_TEACHER_MODEL", "claude-opus-9000")
+    with pytest.raises(TeacherConfigError, match="Invalid teacher model"):
+        DeepSeekTeacherConfig.from_env()
+
+
+def test_topup_refuses_when_split_frozen(tmp_path):
+    """load_partial_live_dataset must raise TopUpNotAllowedError when split_frozen=true."""
+    dataset_dir = tmp_path / "dataset"
+    dataset_dir.mkdir(parents=True)
+    manifest = {"mode": "live_failure", "split_frozen": True}
+    (dataset_dir / MANIFEST_FILENAME).write_text(
+        json.dumps(manifest), encoding="utf-8"
+    )
+    with pytest.raises(TopUpNotAllowedError, match="split_frozen=true"):
+        load_partial_live_dataset(dataset_dir)
+
+
+def test_topup_refuses_when_no_live_failure_manifest(tmp_path):
+    """load_partial_live_dataset must raise TopUpNotAllowedError when no manifest exists."""
+    dataset_dir = tmp_path / "dataset"
+    dataset_dir.mkdir(parents=True)
+    with pytest.raises(TopUpNotAllowedError, match="No live_failure manifest"):
+        load_partial_live_dataset(dataset_dir)
+
+
+def test_topup_refuses_when_manifest_mode_is_not_live_failure(tmp_path):
+    """load_partial_live_dataset must refuse if manifest mode != 'live_failure'."""
+    dataset_dir = tmp_path / "dataset"
+    dataset_dir.mkdir(parents=True)
+    manifest = {"mode": "live", "split_frozen": False}
+    (dataset_dir / MANIFEST_FILENAME).write_text(
+        json.dumps(manifest), encoding="utf-8"
+    )
+    with pytest.raises(TopUpNotAllowedError, match="live_failure"):
+        load_partial_live_dataset(dataset_dir)
+
+
+def test_compute_missing_buckets_from_partial_435(tmp_path):
+    """compute_missing_buckets correctly identifies gaps in a partial 435-record dataset.
+
+    Simulates the real-world situation: 435 records collected, with the exact
+    known shortfalls (wallet vi lost, phone vi found, key vi found,
+    vehicle_related vi lost, vehicle_related vi found).
+    """
+    # Build a full 490-record dataset first, then remove some records to
+    # simulate the partial 435 situation described in the task brief.
+    all_records = []
+    ordinal = 1
+    for category in ALLOWED_CATEGORIES:
+        for index in range(DEFAULT_TARGET_PER_CATEGORY):
+            locale = "vi" if index < 50 else "en"
+            post_type = "lost" if index % 2 == 0 else "found"
+            ex = CategoryTeacherExample.model_validate({
+                "locale": locale,
+                "post_type": post_type,
+                "category": category,
+                "input_text": f"{category} topup test sample {index} near campus zone {index}",
+            })
+            all_records.append(build_validated_record(ordinal=ordinal, example=ex))
+            ordinal += 1
+
+    # Remove 55 records to reach 435:
+    # wallet vi lost: remove 15 (keep only 10 of 25)
+    # phone vi found: remove 10 (keep only 15 of 25)
+    # key vi found: remove 5 (keep only 20 of 25)
+    # vehicle_related vi lost: remove 15 (keep only 10 of 25)
+    # vehicle_related vi found: remove 10 (keep only 15 of 25)
+    removal_targets = {
+        ("wallet", "vi", "lost"): 15,
+        ("phone", "vi", "found"): 10,
+        ("key", "vi", "found"): 5,
+        ("vehicle_related", "vi", "lost"): 15,
+        ("vehicle_related", "vi", "found"): 10,
+    }
+    removed_counts: dict = {k: 0 for k in removal_targets}
+    partial_records = []
+    for r in all_records:
+        key = (r.category, r.locale, r.post_type)
+        if key in removal_targets and removed_counts[key] < removal_targets[key]:
+            removed_counts[key] += 1
+            continue
+        partial_records.append(r)
+
+    assert len(partial_records) == 435, f"Expected 435 partial records, got {len(partial_records)}"
+
+    missing = compute_missing_buckets(partial_records)
+    missing_dict = {(cat, loc, pt): gap for cat, loc, pt, gap in missing}
+
+    assert ("wallet", "vi", "lost") in missing_dict
+    assert missing_dict[("wallet", "vi", "lost")] == 15
+
+    assert ("phone", "vi", "found") in missing_dict
+    assert missing_dict[("phone", "vi", "found")] == 10
+
+    assert ("key", "vi", "found") in missing_dict
+    assert missing_dict[("key", "vi", "found")] == 5
+
+    assert ("vehicle_related", "vi", "lost") in missing_dict
+    assert missing_dict[("vehicle_related", "vi", "lost")] == 15
+
+    assert ("vehicle_related", "vi", "found") in missing_dict
+    assert missing_dict[("vehicle_related", "vi", "found")] == 10
+
+    total_missing = sum(missing_dict.values())
+    assert total_missing == 55, f"Expected 55 missing records total, got {total_missing}"
+
+
+def test_topup_success_writes_490_and_split_frozen_true(tmp_path, monkeypatch):
+    """Top-up CLI path: when all 490 records are reached, manifest gets split_frozen=true.
+
+    This test uses a monkeypatched generate_examples that produces valid records.
+    It starts from a partial dataset of 435 records (live_failure manifest) and
+    verifies that the top-up reaches exactly 490 and writes validation_passed=true.
+    """
+    import app.training.phase11d_a.prepare_category_dataset as prep_module
+
+    # Build 485 existing records (missing 5 records, 1 bucket easy to fill).
+    existing = []
+    ordinal = 1
+    for category in ALLOWED_CATEGORIES:
+        for index in range(DEFAULT_TARGET_PER_CATEGORY):
+            locale = "vi" if index < 50 else "en"
+            post_type = "lost" if index % 2 == 0 else "found"
+            ex = CategoryTeacherExample.model_validate({
+                "locale": locale,
+                "post_type": post_type,
+                "category": category,
+                "input_text": f"{category} topup491 sample {index} near campus zone {index}",
+            })
+            existing.append(build_validated_record(ordinal=ordinal, example=ex))
+            ordinal += 1
+
+    # Remove 5 key vi found records to create a single gap.
+    removal_target = ("key", "vi", "found")
+    removed = 0
+    partial = []
+    for r in existing:
+        if (r.category, r.locale, r.post_type) == removal_target and removed < 5:
+            removed += 1
+            continue
+        partial.append(r)
+
+    assert len(partial) == 485
+
+    # Write partial dataset + live_failure manifest.
+    dataset_dir = tmp_path / "phase11d_a" / "dataset"
+    kaggle_bundle_dir = tmp_path / "phase11d_a" / "kaggle_bundle"
+    output_root = tmp_path / "phase11d_a"
+    dataset_dir.mkdir(parents=True)
+    kaggle_bundle_dir.mkdir(parents=True)
+
+    partial_payload = [r.model_dump() for r in partial]
+    (dataset_dir / DATASET_FILENAME).write_text(
+        json.dumps(partial_payload, ensure_ascii=False), encoding="utf-8"
+    )
+    failure_manifest = {
+        "mode": "live_failure",
+        "split_frozen": False,
+        "validation_passed": False,
+        "generated_records": len(partial),
+        "teacher_calls": 100,
+        "rejected_batch_count": 3,
+        "rejection_reasons": {"raw_pii": 3},
+    }
+    (dataset_dir / MANIFEST_FILENAME).write_text(
+        json.dumps(failure_manifest, ensure_ascii=False), encoding="utf-8"
+    )
+
+    # Monkeypatch generate_examples to return valid records for the missing key vi found bucket.
+    topup_call_counter = [0]
+    _LOCATIONS = [
+        "thư viện", "căn tin", "sân thể thao", "hành lang", "bãi xe",
+        "cổng trường", "phòng học", "khu ký túc xá", "nhà xe", "phòng thí nghiệm",
+        "sân vận động", "văn phòng khoa", "nhà sinh hoạt", "câu lạc bộ", "trung tâm",
+        "quầy bảo vệ", "hồ nước", "nhà ăn", "phòng đọc sách", "sân trung tâm",
+    ]
+    _ITEMS = [
+        "chìa khóa xe", "chùm chìa", "chìa khóa nhà", "móc chìa", "chìa xe đạp",
+        "chìa khóa tủ", "chìa xe máy", "khóa cài", "chìa khóa cổng", "chìa vạn năng",
+    ]
+
+    def _fake_generate(self, *, category, locale, post_type, count, batch_index, safe_variant=False):
+        topup_call_counter[0] += 1
+        call = topup_call_counter[0]
+        examples = []
+        for i in range(count):
+            loc = _LOCATIONS[(call * 7 + i * 3) % len(_LOCATIONS)]
+            item = _ITEMS[(call * 3 + i * 5) % len(_ITEMS)]
+            examples.append({
+                "locale": locale,
+                "post_type": post_type,
+                "category": category,
+                "input_text": f"Một {item} được tìm thấy gần {loc}. Đặc điểm: màu bạc, kích thước nhỏ, số hiệu {call*100+i}.",
+            })
+        return json.dumps({"examples": examples})
+
+    monkeypatch.setattr(prep_module.DeepSeekCategoryTeacherClient, "generate_examples", _fake_generate)
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "test-fake-key-env-only")
+    monkeypatch.delenv("DEEPSEEK_TEACHER_MODEL", raising=False)
+
+    argv = [
+        "prepare_category_dataset",
+        "--resume-live-failure",
+        "--batch-size", "5",
+        "--max-batches-per-bucket", "5",
+        "--output-root", str(output_root),
+        "--dataset-dir", str(dataset_dir),
+        "--kaggle-bundle-dir", str(kaggle_bundle_dir),
+    ]
+    monkeypatch.setattr(sys, "argv", argv)
+    exit_code = prep_module.main()
+
+    assert exit_code == 0, f"Expected exit 0 (success), got {exit_code}"
+
+    final_manifest = json.loads((dataset_dir / MANIFEST_FILENAME).read_text(encoding="utf-8"))
+    assert final_manifest["validation_passed"] is True, "validation_passed must be true after success"
+    assert final_manifest["split_frozen"] is True, "split_frozen must be true after success"
+    assert final_manifest["generated_records"] == DEFAULT_TARGET_TOTAL, (
+        f"Expected {DEFAULT_TARGET_TOTAL} records, got {final_manifest['generated_records']}"
+    )
+
+    final_dataset = json.loads((dataset_dir / DATASET_FILENAME).read_text(encoding="utf-8"))
+    assert len(final_dataset) == DEFAULT_TARGET_TOTAL, (
+        f"Dataset file must contain exactly {DEFAULT_TARGET_TOTAL} records, got {len(final_dataset)}"
+    )
+
+
+def test_topup_rejection_reasons_normalized_no_raw_snippets(tmp_path, monkeypatch):
+    """Top-up path rejection codes must be normalized codes, never raw input_value or PII snippets."""
+    import app.training.phase11d_a.prepare_category_dataset as prep_module
+
+    # Build a minimal partial dataset: 484 records (missing 6 records across 2 buckets).
+    existing = []
+    ordinal = 1
+    for category in ALLOWED_CATEGORIES:
+        for index in range(DEFAULT_TARGET_PER_CATEGORY):
+            locale = "vi" if index < 50 else "en"
+            post_type = "lost" if index % 2 == 0 else "found"
+            ex = CategoryTeacherExample.model_validate({
+                "locale": locale,
+                "post_type": post_type,
+                "category": category,
+                "input_text": f"{category} normtest sample {index} near campus hallway {index}",
+            })
+            existing.append(build_validated_record(ordinal=ordinal, example=ex))
+            ordinal += 1
+
+    # Remove 6 key vi found to create a gap.
+    removal_target = ("key", "vi", "found")
+    removed = 0
+    partial = []
+    for r in existing:
+        if (r.category, r.locale, r.post_type) == removal_target and removed < 6:
+            removed += 1
+            continue
+        partial.append(r)
+
+    dataset_dir = tmp_path / "norm_test" / "dataset"
+    kaggle_bundle_dir = tmp_path / "norm_test" / "kaggle_bundle"
+    output_root = tmp_path / "norm_test"
+    dataset_dir.mkdir(parents=True)
+    kaggle_bundle_dir.mkdir(parents=True)
+
+    partial_payload = [r.model_dump() for r in partial]
+    (dataset_dir / DATASET_FILENAME).write_text(
+        json.dumps(partial_payload, ensure_ascii=False), encoding="utf-8"
+    )
+    failure_manifest = {
+        "mode": "live_failure",
+        "split_frozen": False,
+        "validation_passed": False,
+        "generated_records": len(partial),
+        "teacher_calls": 10,
+        "rejected_batch_count": 0,
+        "rejection_reasons": {},
+    }
+    (dataset_dir / MANIFEST_FILENAME).write_text(
+        json.dumps(failure_manifest, ensure_ascii=False), encoding="utf-8"
+    )
+
+    call_count = [0]
+    _LOCS = [
+        "thư viện", "căn tin", "sân thể thao", "hành lang", "bãi xe",
+        "cổng trường", "phòng học", "khu ký túc", "nhà xe", "phòng lab",
+        "sân trung tâm", "văn phòng", "nhà sinh hoạt", "câu lạc bộ", "trung tâm học liệu",
+    ]
+    _DESCS = [
+        "chìa khóa xe đạp", "chùm chìa nhỏ", "chìa khóa tủ đồ", "móc chìa inox", "chìa xe máy màu bạc",
+        "chìa khóa căn phòng", "chìa khóa cổng", "bộ chìa khóa mini", "chìa khóa nhà trọ", "chìa xe đạp xanh",
+    ]
+
+    def _fake_generate_with_pii(self, *, category, locale, post_type, count, batch_index, safe_variant=False):
+        call_count[0] += 1
+        # First call: return raw PII content (triggers rejection normalization)
+        if call_count[0] == 1:
+            return json.dumps({
+                "examples": [{
+                    "locale": locale,
+                    "post_type": post_type,
+                    "category": category,
+                    "input_text": "Found a key. Call 0938123432 to claim it.",
+                }]
+            })
+        # Subsequent calls: valid content with diverse descriptions
+        call = call_count[0]
+        examples = []
+        for i in range(count):
+            loc = _LOCS[(call * 7 + i * 4) % len(_LOCS)]
+            desc = _DESCS[(call * 3 + i * 6) % len(_DESCS)]
+            examples.append({
+                "locale": locale,
+                "post_type": post_type,
+                "category": category,
+                "input_text": f"Một {desc} được tìm thấy tại {loc}. Ký hiệu phân biệt: số {call*100+i}, màu sắc đặc trưng.",
+            })
+        return json.dumps({"examples": examples})
+
+    monkeypatch.setattr(prep_module.DeepSeekCategoryTeacherClient, "generate_examples", _fake_generate_with_pii)
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "test-fake-key-env-only")
+    monkeypatch.delenv("DEEPSEEK_TEACHER_MODEL", raising=False)
+
+    argv = [
+        "prepare_category_dataset",
+        "--resume-live-failure",
+        "--batch-size", "6",
+        "--max-batches-per-bucket", "5",
+        "--output-root", str(output_root),
+        "--dataset-dir", str(dataset_dir),
+        "--kaggle-bundle-dir", str(kaggle_bundle_dir),
+    ]
+    monkeypatch.setattr(sys, "argv", argv)
+    exit_code = prep_module.main()
+    # Should succeed (exit 0) since we have enough valid batches.
+    assert exit_code == 0, f"Expected exit 0 (success), got {exit_code}"
+
+    final_manifest = json.loads((dataset_dir / MANIFEST_FILENAME).read_text(encoding="utf-8"))
+    rejection_reasons = final_manifest.get("rejection_reasons", {})
+    for code in rejection_reasons:
+        # Rejection codes must NEVER contain phone numbers, raw text, or input_value snippets.
+        assert "0938123432" not in code, f"Raw phone number leaked into rejection code: {code!r}"
+        assert "input_value" not in code.lower(), f"'input_value' leaked into rejection code: {code!r}"
+        assert "claim" not in code.lower(), f"Raw snippet leaked into rejection code: {code!r}"
+
+
+def test_safe_prompt_variant_avoids_forbidden_phrases():
+    """build_category_generation_prompt with safe_variant=True must include SAFE_PROMPT_VARIANT guidance
+    and not include first-person pronouns or contact phrases in the variant block."""
+    from app.training.phase11d_a.constants import SAFE_PROMPT_VARIANT
+
+    prompt_no_variant = build_category_generation_prompt(
+        category="wallet",
+        locale="vi",
+        post_type="found",
+        count=5,
+        batch_index=1,
+        safe_variant=False,
+    )
+    prompt_with_variant = build_category_generation_prompt(
+        category="wallet",
+        locale="vi",
+        post_type="found",
+        count=5,
+        batch_index=1,
+        safe_variant=True,
+    )
+
+    assert SAFE_PROMPT_VARIANT not in prompt_no_variant, "Variant block must not appear when safe_variant=False"
+    assert SAFE_PROMPT_VARIANT in prompt_with_variant, "Variant block must appear when safe_variant=True"
+    assert "neutral item-only" in prompt_with_variant
+    assert "tôi" in SAFE_PROMPT_VARIANT  # forbidden pronoun listed
+    assert "liên hệ" in SAFE_PROMPT_VARIANT  # forbidden phrase listed
+
+
+def test_topup_cli_refuses_when_split_frozen_true(tmp_path, monkeypatch):
+    """--resume-live-failure CLI must exit non-zero when manifest has split_frozen=true."""
+    dataset_dir = tmp_path / "frozen_test" / "dataset"
+    kaggle_bundle_dir = tmp_path / "frozen_test" / "kaggle_bundle"
+    output_root = tmp_path / "frozen_test"
+    dataset_dir.mkdir(parents=True)
+    kaggle_bundle_dir.mkdir(parents=True)
+
+    frozen_manifest = {"mode": "live_failure", "split_frozen": True}
+    (dataset_dir / MANIFEST_FILENAME).write_text(
+        json.dumps(frozen_manifest), encoding="utf-8"
+    )
+
+    import app.training.phase11d_a.prepare_category_dataset as prep_module
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "test-fake-key-env-only")
+    monkeypatch.delenv("DEEPSEEK_TEACHER_MODEL", raising=False)
+
+    argv = [
+        "prepare_category_dataset",
+        "--resume-live-failure",
+        "--output-root", str(output_root),
+        "--dataset-dir", str(dataset_dir),
+        "--kaggle-bundle-dir", str(kaggle_bundle_dir),
+    ]
+    monkeypatch.setattr(sys, "argv", argv)
+    with pytest.raises(SystemExit) as exc:
+        prep_module.main()
+    assert exc.value.code != 0, "Must exit non-zero when split is frozen"
