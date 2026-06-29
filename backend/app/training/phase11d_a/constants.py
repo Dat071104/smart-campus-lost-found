@@ -56,3 +56,13 @@ PROMPT_RULES = (
     "No extra keys, no prose, no apology, no notes outside JSON.",
     "Every input_text must be at least 12 characters, natural sounding, and distinct from the others in the batch.",
 )
+
+# ---------------------------------------------------------------------------
+# Smoke-mode constants — used ONLY by --smoke-live-teacher path.
+# These values must NEVER be referenced by the official generation path.
+# ---------------------------------------------------------------------------
+SMOKE_DEFAULT_PER_CATEGORY = 5
+SMOKE_OUTPUT_DIR_NAME = "smoke_dataset"
+SMOKE_DATASET_FILENAME = "category_synth_smoke.json"
+SMOKE_MANIFEST_FILENAME = "smoke_manifest.json"
+SMOKE_SPLIT_REPORT_FILENAME = "smoke_split_report.md"

@@ -31,6 +31,10 @@ from app.training.phase11d_a.constants import (
     MANIFEST_FILENAME,
     PII_SCAN_FILENAME,
     PROMPT_VERSION,
+    SMOKE_DATASET_FILENAME,
+    SMOKE_MANIFEST_FILENAME,
+    SMOKE_OUTPUT_DIR_NAME,
+    SMOKE_SPLIT_REPORT_FILENAME,
     SPLIT_REPORT_FILENAME,
     TRAIN_FILENAME,
     VAL_FILENAME,
@@ -575,6 +579,103 @@ def write_live_outputs(
     (dataset_dir / SPLIT_REPORT_FILENAME).write_text(split_report, encoding="utf-8")
     _write_json(dataset_dir / DATASET_INFO_FILENAME, build_dataset_info())
     _write_json(kaggle_bundle_dir / KAGGLE_METADATA_TEMPLATE_FILENAME, build_kaggle_metadata_template(title_suffix="live"))
+    return manifest
+
+
+# ---------------------------------------------------------------------------
+# Smoke-mode helpers — isolated from the official generation path.
+# ---------------------------------------------------------------------------
+
+def build_smoke_manifest(
+    *,
+    output_root: Path,
+    smoke_dir: Path,
+    split_seed: int,
+    smoke_per_category: int,
+    generated_records: int,
+    teacher_calls: int,
+    validation_passed: bool = False,
+) -> dict[str, Any]:
+    """Build a manifest for a smoke run.
+
+    The manifest permanently marks this output as NOT usable for training.
+    """
+    num_categories = len(ALLOWED_CATEGORIES)
+    return {
+        "phase": "11D-A",
+        "task": ALLOWED_TASK,
+        "mode": "smoke_live_teacher",
+        "official_dataset": False,
+        "usable_for_training": False,
+        "split_frozen": False,
+        "teacher_model": DEFAULT_TEACHER_MODEL,
+        "prompt_version": PROMPT_VERSION,
+        "smoke_per_category": smoke_per_category,
+        "smoke_target_total": smoke_per_category * num_categories,
+        "generated_records": generated_records,
+        "split_seed": split_seed,
+        "teacher_calls": teacher_calls,
+        "validation_passed": validation_passed,
+        "output_root": str(output_root),
+        "smoke_dir": str(smoke_dir),
+        "artifacts": {
+            "smoke_dataset": str(smoke_dir / SMOKE_DATASET_FILENAME),
+            "smoke_manifest": str(smoke_dir / SMOKE_MANIFEST_FILENAME),
+            "pii_scan_report": str(smoke_dir / PII_SCAN_FILENAME),
+            "smoke_split_report": str(smoke_dir / SMOKE_SPLIT_REPORT_FILENAME),
+        },
+    }
+
+
+def write_smoke_outputs(
+    *,
+    records: list[CategoryDatasetRecord],
+    output_root: Path,
+    smoke_per_category: int,
+    split_seed: int,
+    teacher_calls: int,
+) -> dict[str, Any]:
+    """Write smoke-run outputs to a dedicated smoke_dataset/ folder.
+
+    Hard guard: raises ValueError if the smoke output directory resolves to
+    the official dataset/ directory, preventing any possibility of overwriting
+    official dataset files.
+    """
+    smoke_dir = output_root / SMOKE_OUTPUT_DIR_NAME
+    official_dataset_dir = output_root / "dataset"
+
+    if smoke_dir.resolve() == official_dataset_dir.resolve():
+        raise ValueError(
+            "Smoke output directory must not equal the official dataset directory. "
+            f"Smoke dir: {smoke_dir} — Official dir: {official_dataset_dir}"
+        )
+
+    smoke_dir.mkdir(parents=True, exist_ok=True)
+
+    split = build_category_split(records, seed=split_seed)
+    dataset_payload = [record.model_dump() for record in records]
+    pii_report = build_pii_scan_report(records, mode="smoke_live_teacher")
+    split_report_text = build_split_report(
+        records=records,
+        split=split,
+        split_seed=split_seed,
+        mode="smoke_live_teacher",
+    )
+    manifest = build_smoke_manifest(
+        output_root=output_root,
+        smoke_dir=smoke_dir,
+        split_seed=split_seed,
+        smoke_per_category=smoke_per_category,
+        generated_records=len(records),
+        teacher_calls=teacher_calls,
+        validation_passed=not pii_report["issues_found"],
+    )
+
+    _write_json(smoke_dir / SMOKE_DATASET_FILENAME, dataset_payload)
+    _write_json(smoke_dir / SMOKE_MANIFEST_FILENAME, manifest)
+    _write_json(smoke_dir / PII_SCAN_FILENAME, pii_report)
+    (smoke_dir / SMOKE_SPLIT_REPORT_FILENAME).write_text(split_report_text, encoding="utf-8")
+
     return manifest
 
 

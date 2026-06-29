@@ -53,3 +53,52 @@ Expected files:
 - `split_report.md`
 - `dataset_info.json`
 - `kaggle_dataset_metadata_template.json`
+
+## Smoke Mode
+
+Smoke mode is a **small-scale live-teacher validation path** that generates a
+minimal synthetic dataset (default 5 records × 7 categories = 35 total) to
+verify prompt–parser–validator end-to-end flow before committing to a full
+490-record official run.
+
+> **WARNING — smoke data is NOT for final training.**
+> Every smoke manifest permanently records `usable_for_training=false`,
+> `official_dataset=false`, and `split_frozen=false`. Never feed
+> `smoke_dataset/` files into LLamaFactory or any training pipeline.
+
+Smoke output is written exclusively to:
+
+```
+D:\LNF_external_runs\phase11d_a\smoke_dataset\
+```
+
+The official `dataset/` directory is **never touched** by smoke mode.
+A hard guard raises `ValueError` if the smoke directory would resolve to
+the official dataset directory.
+
+### Smoke Command (5 records per category, 35 total)
+
+```powershell
+$env:DEEPSEEK_API_KEY='set-in-shell-only'
+.\backend\.venv\Scripts\python -m app.training.phase11d_a.prepare_category_dataset --smoke-live-teacher
+```
+
+### Custom smoke quota
+
+```powershell
+$env:DEEPSEEK_API_KEY='set-in-shell-only'
+.\backend\.venv\Scripts\python -m app.training.phase11d_a.prepare_category_dataset --smoke-live-teacher --smoke-per-category 3
+```
+
+### Smoke output files
+
+- `category_synth_smoke.json`
+- `smoke_manifest.json`
+- `pii_scan_report.json`
+- `smoke_split_report.md`
+
+### Mutual exclusions
+
+`--smoke-live-teacher` cannot be combined with `--dry-run` or `--live-teacher`.
+The `--target-per-category` guard still rejects any value other than `70` even
+in smoke mode.
