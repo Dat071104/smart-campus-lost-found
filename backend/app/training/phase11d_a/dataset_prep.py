@@ -99,7 +99,7 @@ FORBIDDEN_FIRST_PERSON_PATTERNS = (
 )
 
 
-def _validate_synthetic_input_text(value: str) -> str:
+def _validate_synthetic_input_text(value: str, *, reject_first_person_pronouns: bool = True) -> str:
     stripped = " ".join(value.split()).strip()
     if not stripped:
         raise ValueError("input_text must not be empty")
@@ -109,7 +109,7 @@ def _validate_synthetic_input_text(value: str) -> str:
         raise ValueError("input_text contains uncensored identifying text")
     if _contains_disallowed_full_name(stripped):
         raise ValueError("input_text contains a likely full name")
-    if _contains_forbidden_first_person_pronoun(stripped):
+    if reject_first_person_pronouns and _contains_forbidden_first_person_pronoun(stripped):
         raise ValueError("input_text contains a forbidden first-person pronoun")
     return stripped
 
@@ -162,6 +162,8 @@ class CuratedTopUpExample(BaseModel):
     post_type: str
     category: str
     input_text: str = Field(min_length=12, max_length=500)
+    title: str | None = None
+    location: str | None = None
     output: dict[str, str]
 
     @field_validator("locale")
@@ -280,7 +282,7 @@ class CategoryDatasetRecord(BaseModel):
 
     @model_validator(mode="after")
     def validate_record(self) -> "CategoryDatasetRecord":
-        _validate_synthetic_input_text(self.input_text)
+        _validate_synthetic_input_text(self.input_text, reject_first_person_pronouns=False)
         expected_sanitized = sanitize_text(self.input_text)
         if expected_sanitized != self.sanitized_input:
             raise ValueError("sanitized_input must match sanitize_text(input_text)")
@@ -814,13 +816,18 @@ def load_partial_live_dataset(
         raise TopUpNotAllowedError("Existing dataset file is empty or not a list.")
 
     validated: list[CategoryDatasetRecord] = []
+    seen_ids: set[str] = set()
     for i, raw in enumerate(raw_records):
         try:
-            validated.append(CategoryDatasetRecord.model_validate(raw))
+            record = CategoryDatasetRecord.model_validate(raw)
         except Exception as exc:  # noqa: BLE001
             raise TopUpNotAllowedError(
                 f"Record #{i} failed validation during top-up load: {type(exc).__name__}"
             ) from exc
+        if record.id in seen_ids:
+            raise TopUpNotAllowedError(f"Duplicate accepted record id detected during top-up load: {record.id}")
+        seen_ids.add(record.id)
+        validated.append(record)
 
     return validated, manifest
 

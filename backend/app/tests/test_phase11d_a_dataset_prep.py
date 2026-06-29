@@ -28,6 +28,7 @@ from app.training.phase11d_a.dataset_prep import (
     build_validated_record,
     compute_missing_buckets,
     create_dry_run_scaffold,
+    load_curated_top_up_examples,
     load_partial_live_dataset,
     parse_category_teacher_response,
     write_live_outputs,
@@ -1290,6 +1291,50 @@ def _build_vehicle_related_curated_examples(*, lost_count: int = 10, found_count
     return examples
 
 
+def test_curated_loader_accepts_optional_title_and_location(tmp_path):
+    curated_file = tmp_path / "curated_with_metadata.json"
+    curated_file.write_text(
+        json.dumps(
+            [
+                {
+                    "locale": "vi",
+                    "post_type": "lost",
+                    "category": "vehicle_related",
+                    "title": "Mũ bảo hiểm đen thất lạc",
+                    "location": "Khu để xe C",
+                    "input_text": "Mũ bảo hiểm màu đen bị thất lạc gần khu để xe C vào buổi chiều.",
+                    "output": {"category": "vehicle_related"},
+                }
+            ],
+            ensure_ascii=False,
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+
+    examples = load_curated_top_up_examples(curated_file)
+    assert len(examples) == 1
+    assert examples[0].title == "Mũ bảo hiểm đen thất lạc"
+    assert examples[0].location == "Khu để xe C"
+
+
+def test_curated_topup_preserves_historical_accepted_record_with_toi(tmp_path):
+    output_root, dataset_dir, _kaggle_bundle_dir = _seed_vehicle_related_live_failure_dataset(
+        tmp_path,
+        missing_lost=1,
+        missing_found=0,
+    )
+    dataset_path = dataset_dir / DATASET_FILENAME
+    raw_records = json.loads(dataset_path.read_text(encoding="utf-8"))
+    raw_records[0]["input_text"] = "Tôi vừa làm rơi thẻ sinh viên ở khu vực thư viện sáng nay. Ai nhặt được vui lòng liên hệ."
+    raw_records[0]["sanitized_input"] = raw_records[0]["input_text"]
+    dataset_path.write_text(json.dumps(raw_records, ensure_ascii=False), encoding="utf-8")
+
+    loaded_records, manifest = load_partial_live_dataset(dataset_dir)
+    assert manifest["mode"] == "live_failure"
+    assert loaded_records[0].input_text.startswith("Tôi vừa làm rơi thẻ sinh viên")
+
+
 def test_curated_topup_completes_partial_live_failure_dataset(tmp_path, monkeypatch):
     import app.training.phase11d_a.prepare_category_dataset as prep_module
 
@@ -1392,6 +1437,38 @@ def test_curated_topup_rejects_extra_or_wrong_buckets(tmp_path, monkeypatch):
     assert "missing bucket" in str(exc.value) or "missing quota" in str(exc.value)
 
 
+def test_curated_topup_does_not_freeze_split_before_exact_490(tmp_path, monkeypatch):
+    import app.training.phase11d_a.prepare_category_dataset as prep_module
+
+    output_root, dataset_dir, kaggle_bundle_dir = _seed_vehicle_related_live_failure_dataset(tmp_path)
+    curated_file = tmp_path / "vehicle_related_incomplete_curated.json"
+    curated_file.write_text(
+        json.dumps(_build_vehicle_related_curated_examples(lost_count=10, found_count=4), ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+
+    argv = [
+        "prepare_category_dataset",
+        "--curated-top-up-file",
+        str(curated_file),
+        "--output-root",
+        str(output_root),
+        "--dataset-dir",
+        str(dataset_dir),
+        "--kaggle-bundle-dir",
+        str(kaggle_bundle_dir),
+    ]
+    monkeypatch.setattr(sys, "argv", argv)
+    with pytest.raises(SystemExit) as exc:
+        prep_module.main()
+    assert "does not fill all missing buckets" in str(exc.value)
+
+    manifest = json.loads((dataset_dir / MANIFEST_FILENAME).read_text(encoding="utf-8"))
+    assert manifest["mode"] == "live_failure"
+    assert manifest["generated_records"] == 475
+    assert manifest["split_frozen"] is False
+
+
 @pytest.mark.parametrize(
     ("bad_text", "expected_fragment"),
     [
@@ -1470,8 +1547,14 @@ def test_curated_topup_final_manifest_has_490_validation_passed_and_split_frozen
     assert exit_code == 0
     manifest = json.loads((dataset_dir / MANIFEST_FILENAME).read_text(encoding="utf-8"))
     split_report = (dataset_dir / SPLIT_REPORT_FILENAME).read_text(encoding="utf-8")
+    train_payload = json.loads((dataset_dir / "train.json").read_text(encoding="utf-8"))
+    val_payload = json.loads((dataset_dir / "val.json").read_text(encoding="utf-8"))
+    heldout_payload = json.loads((dataset_dir / "heldout.json").read_text(encoding="utf-8"))
     assert manifest["generated_records"] == 490
     assert manifest["validation_passed"] is True
     assert manifest["split_frozen"] is True
     assert manifest["curated_top_up"] is True
+    assert len(train_payload) == 392
+    assert len(val_payload) == 49
+    assert len(heldout_payload) == 49
     assert "Train/val/heldout sizes: `392` / `49` / `49`" in split_report
