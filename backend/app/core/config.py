@@ -1,4 +1,5 @@
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -36,9 +37,15 @@ class Settings(BaseSettings):
 
     # Phase 11A - Local AI
     use_local_ai: bool = Field(default=False, alias="USE_LOCAL_AI")
+    local_ai_mode: Literal["disabled", "local_demo", "internal_server"] = Field(
+        default="disabled",
+        alias="LOCAL_AI_MODE",
+    )
     local_ai_provider: str = Field(default="ollama", alias="LOCAL_AI_PROVIDER")
     local_ai_model: str = Field(default="qwen2.5:7b", alias="LOCAL_AI_MODEL")
     local_ai_timeout: float = Field(default=5.0, alias="LOCAL_AI_TIMEOUT")
+    local_ai_timeout_ms: int = Field(default=1500, alias="LOCAL_AI_TIMEOUT_MS")
+    local_ai_model_path: str | None = Field(default=None, alias="LOCAL_AI_MODEL_PATH")
     local_ai_url: str = Field(default="http://localhost:11434", alias="LOCAL_AI_URL")
 
 

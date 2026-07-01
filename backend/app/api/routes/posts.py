@@ -1,3 +1,4 @@
+import logging
 from datetime import datetime
 from uuid import UUID
 
@@ -6,6 +7,7 @@ from sqlalchemy import or_, and_
 from sqlalchemy.orm import Session
 
 from app.api.deps.auth import get_current_user
+from app.core.config import get_settings
 from app.core.errors import ApiException
 from app.core.security import create_preview_token, hash_preview_state, verify_preview_token
 from app.db.session import get_db
@@ -26,11 +28,13 @@ from app.schemas.post import (
     ReportResponse,
 )
 from app.schemas.matching import MatchCandidateResponse, MatchCandidateRunResponse
+from app.services.local_ai_category_gateway import CategorySuggestionRequest, suggest_category_ai
 from app.services.sanitizer import build_public_preview, sanitize_text
 from app.services.matching import MatchingService
 
 
 router = APIRouter(prefix="/posts")
+logger = logging.getLogger(__name__)
 
 
 def _validate_draft_payload(payload: DraftCreateRequest) -> None:
@@ -67,6 +71,42 @@ def _get_request_locale(current_user: User) -> str:
     if hasattr(current_user, "locale") and current_user.locale:
         return current_user.locale.value
     return "vi"
+
+
+def _resolve_category_for_draft(payload: DraftCreateRequest, current_user: User) -> PostCategory:
+    if payload.category != PostCategory.OTHER:
+        return payload.category
+
+    settings = get_settings()
+    if not settings.use_local_ai or settings.local_ai_mode == "disabled":
+        return payload.category
+
+    sanitized_description = sanitize_text(payload.description)
+    if not sanitized_description:
+        return payload.category
+
+    try:
+        result = suggest_category_ai(
+            CategorySuggestionRequest(
+                sanitized_text=sanitized_description,
+                locale=_get_request_locale(current_user),
+            ),
+            settings=settings,
+        )
+    except Exception:
+        logger.exception("AI category suggestion path failed closed.")
+        return payload.category
+
+    if result["ok"] and result["category"] is not None:
+        try:
+            return PostCategory(result["category"])
+        except ValueError:
+            logger.warning(
+                "AI category suggestion returned an unmappable category.",
+                extra={"source": result["source"], "reason": result["reason"]},
+            )
+
+    return payload.category
 
 
 def _build_preview_response(post: Post, locale: str) -> DraftPreviewResponse:
@@ -153,25 +193,7 @@ def create_draft(
         description_private_parts.append("[PRIVATE INFO] " + payload.private_identifying_info)
     combined_description_private = "\n\n".join(description_private_parts) if description_private_parts else None
 
-    # Optional AI category suggestion if user selected OTHER
-    category_to_use = payload.category
-    if payload.category == PostCategory.OTHER:
-        try:
-            from app.core.config import get_settings
-            settings = get_settings()
-            if settings.use_local_ai:
-                from app.services.local_ai import local_ai_gateway
-                sanitized_description = sanitize_text(payload.description)
-                if sanitized_description:
-                    suggested = local_ai_gateway.suggest_category(
-                        input_text=sanitized_description,
-                        locale=_get_request_locale(current_user)
-                    )
-                    if suggested:
-                        category_to_use = PostCategory(suggested)
-        except Exception as e:
-            import logging
-            logging.getLogger(__name__).error(f"Error during AI category suggestion: {e}")
+    category_to_use = _resolve_category_for_draft(payload, current_user)
 
     post = Post(
         owner_user_id=current_user.id,

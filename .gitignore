@@ -238,3 +238,6 @@ frontend/tailwind.config.d.ts
 backend/.pytest_cache/
 backend/.ruff_cache/
 backend/.mypy_cache/
+
+# Local agent scratch and audit notes
+.agent_ops/
