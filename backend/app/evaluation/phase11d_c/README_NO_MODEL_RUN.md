@@ -25,3 +25,11 @@ Phase 11D-C1 does not load a model, adapter, checkpoint, or local runtime.
 - write task-specific eval reports
 
 That future run still does not imply runtime approval.
+
+## C2 Runner Rule
+
+The committed C2 runner is mock/offline by default.
+
+- No real model is loaded by default
+- No repo-owned adapter path is used
+- Any future real prompt runtime must be opt-in and external
