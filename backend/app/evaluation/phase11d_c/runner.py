@@ -8,6 +8,7 @@ from app.evaluation.phase11d_c.eval_schema import load_sample_cases
 from app.evaluation.phase11d_c.evaluators import CaseEvaluation, evaluate_case_output
 from app.evaluation.phase11d_c.mock_model import MockAssistModel
 from app.evaluation.phase11d_c.task_contracts import AssistTaskContract, TaskId, get_task_contract
+from app.services.sanitizer import contains_raw_pii
 
 
 EvalMode = Literal["mock", "external"]
@@ -60,6 +61,7 @@ def run_phase11d_c_eval(
     mode: EvalMode = "mock",
     include_optional: bool = False,
     model: AssistTaskModel | None = None,
+    tasks: list[str] | None = None,
 ) -> dict[str, Any]:
     selected_model = _resolve_model(mode=mode, model=model)
     bundle = load_sample_cases()
@@ -68,7 +70,8 @@ def run_phase11d_c_eval(
     selected_cases = [
         case
         for case in all_cases
-        if include_optional or get_task_contract(case["task"]).eval_scope != "optional"
+        if (include_optional or get_task_contract(case["task"]).eval_scope != "optional")
+        and (tasks is None or case["task"] in tasks)
     ]
     skipped_optional_tasks = sorted(
         {
@@ -82,6 +85,8 @@ def run_phase11d_c_eval(
     fallback_reasons: Counter[str] = Counter()
     case_results: list[dict[str, Any]] = []
     task_rollups: dict[str, list[CaseEvaluation]] = defaultdict(list)
+
+    is_external = (mode == "external")
 
     for case in selected_cases:
         contract = get_task_contract(case["task"])
@@ -101,6 +106,15 @@ def run_phase11d_c_eval(
         if evaluation.fallback_reason is not None:
             fallback_reasons[evaluation.fallback_reason] += 1
 
+        redacted_raw_output = None
+        if evaluation.fallback_used or not evaluation.schema_valid:
+            if evaluation.pii_leak or contains_raw_pii(raw_output):
+                redacted_raw_output = "[REDACTED — raw PII detected in model output]"
+            else:
+                redacted_raw_output = raw_output[:500]
+                if len(raw_output) > 500:
+                    redacted_raw_output += "... [TRUNCATED]"
+
         case_results.append(
             {
                 "case_id": case["id"],
@@ -114,6 +128,7 @@ def run_phase11d_c_eval(
                 "fallback_reason": evaluation.fallback_reason,
                 "automatic_notes": list(evaluation.automatic_notes),
                 "human_review_required": list(evaluation.human_review_required),
+                "redacted_raw_output": redacted_raw_output,
             }
         )
 
@@ -140,11 +155,12 @@ def run_phase11d_c_eval(
     }
 
     return {
-        "phase": "11D-C2",
+        "phase": "11D-C3" if is_external else "11D-C2",
         "mode": mode,
-        "mock_only": mode == "mock",
-        "real_model_evaluated": False,
+        "mock_only": not is_external,
+        "real_model_evaluated": is_external,
         "model_name": selected_model.name,
+        "runtime_name": selected_model.__class__.__name__,
         "include_optional_tasks": include_optional,
         "skipped_optional_tasks": skipped_optional_tasks,
         "total_cases": total_cases,
@@ -249,11 +265,12 @@ def _caught_failure_examples(case_results: list[Mapping[str, Any]]) -> list[dict
     for result in case_results:
         if result["fallback_reason"] is None:
             continue
-        examples.append(
-            {
-                "case_id": str(result["case_id"]),
-                "task": str(result["task"]),
-                "failure_class": str(result["fallback_reason"]),
-            }
-        )
+        item = {
+            "case_id": str(result["case_id"]),
+            "task": str(result["task"]),
+            "failure_class": str(result["fallback_reason"]),
+        }
+        if "redacted_raw_output" in result and result["redacted_raw_output"] is not None:
+            item["redacted_raw_output"] = result["redacted_raw_output"]
+        examples.append(item)
     return examples[:8]
