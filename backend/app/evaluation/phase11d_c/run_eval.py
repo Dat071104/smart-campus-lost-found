@@ -5,7 +5,12 @@ import os
 import sys
 from typing import Sequence
 
-from app.evaluation.phase11d_c.report_writer import default_report_paths, write_markdown_report, write_metrics_json
+from app.evaluation.phase11d_c.report_writer import (
+    default_report_paths,
+    write_markdown_report,
+    write_metrics_json,
+    write_safe_accepted_output_artifacts,
+)
 from app.evaluation.phase11d_c.runner import run_phase11d_c_eval
 from app.evaluation.phase11d_c.external_client import OllamaHTTPAssistClient
 
@@ -53,6 +58,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         default="",
         help="Iteration identifier (e.g. c3_3) for producing distinct report artifacts.",
     )
+    parser.add_argument(
+        "--retain-safe-accepted-outputs",
+        action="store_true",
+        help="Write D0.6 manual-review artifacts containing accepted safe outputs only.",
+    )
     args = parser.parse_args(argv)
 
     # Validate --model-path / --adapter-path refused (already done above)
@@ -86,12 +96,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     report_path, metrics_path = default_report_paths(args.mode, iteration=args.iteration)
     write_markdown_report(metrics, report_path)
     write_metrics_json(metrics, metrics_path)
+    safe_markdown_path = None
+    safe_json_path = None
+    if args.retain_safe_accepted_outputs:
+        safe_markdown_path, safe_json_path = write_safe_accepted_output_artifacts(metrics)
 
     phase_label = metrics.get("phase", "11D-C2")
     iteration_tag = f" (iteration: {args.iteration})" if args.iteration else ""
     print(f"Phase {phase_label}{iteration_tag} eval runner completed in {args.mode} mode.")
     print(f"Report path: {report_path}")
     print(f"Metrics path: {metrics_path}")
+    if safe_markdown_path is not None and safe_json_path is not None:
+        print(f"Safe review markdown path: {safe_markdown_path}")
+        print(f"Safe review JSON path: {safe_json_path}")
     print(f"Pass gate: {metrics['pass_gate']}")
     print(f"Total cases: {metrics['total_cases']}")
     print(f"Fallback count: {metrics['fallback_count']}")
@@ -100,4 +117,3 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

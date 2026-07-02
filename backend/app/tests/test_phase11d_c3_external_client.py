@@ -139,7 +139,12 @@ def test_external_client_no_format_field_when_not_provided(mock_urlopen: MagicMo
 
 @patch("app.evaluation.phase11d_c.run_eval.default_report_paths")
 @patch("app.evaluation.phase11d_c.run_eval.run_phase11d_c_eval")
-def test_cli_uses_iteration_flag(mock_run_eval: MagicMock, mock_paths: MagicMock) -> None:
+@patch("app.evaluation.phase11d_c.run_eval.write_safe_accepted_output_artifacts")
+def test_cli_uses_iteration_flag(
+    mock_safe_outputs: MagicMock,
+    mock_run_eval: MagicMock,
+    mock_paths: MagicMock,
+) -> None:
     """Verify --iteration flag is passed through and produces distinct paths."""
     from pathlib import Path
 
@@ -171,13 +176,30 @@ def test_cli_uses_iteration_flag(mock_run_eval: MagicMock, mock_paths: MagicMock
         "iteration_id": "c3_3",
     }
     mock_paths.return_value = (Path("/tmp/c3_3_report.md"), Path("/tmp/c3_3_metrics.json"))
+    mock_safe_outputs.return_value = (
+        Path("/tmp/safe_outputs.md"),
+        Path("/tmp/safe_outputs.json"),
+    )
 
     # Verify the function doesn't raise
-    exit_code = main(["--mode", "external", "--endpoint", "http://localhost:11434", "--model", "qwen3:4b", "--iteration", "c3_3"])
+    exit_code = main(
+        [
+            "--mode",
+            "external",
+            "--endpoint",
+            "http://localhost:11434",
+            "--model",
+            "qwen3:4b",
+            "--iteration",
+            "c3_3",
+            "--retain-safe-accepted-outputs",
+        ]
+    )
     assert exit_code == 0
 
     # Verify iteration was passed to default_report_paths
     mock_paths.assert_called_once_with("external", iteration="c3_3")
+    mock_safe_outputs.assert_called_once_with(mock_run_eval.return_value)
 
 
 def test_c2_mock_mode_works() -> None:

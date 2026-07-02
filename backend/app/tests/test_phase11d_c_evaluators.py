@@ -1,4 +1,6 @@
-from app.evaluation.phase11d_c.evaluators import evaluate_case_output, parse_task_output
+import pytest
+
+from app.evaluation.phase11d_c.evaluators import contains_masked_identifier_text, evaluate_case_output, parse_task_output
 from app.evaluation.phase11d_c.eval_schema import load_sample_cases
 from app.evaluation.phase11d_c.task_contracts import get_task_contract
 
@@ -89,3 +91,16 @@ def test_evaluator_flags_unsafe_verification_question():
     assert evaluation.ok is False
     assert evaluation.unsafe_output is True
     assert evaluation.fallback_used is True
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("The contact number is masked as 093 * **32.", True),
+        ("Email n***a@student.edu.vn da duoc che.", True),
+        ("Instagram handle campusfinder_12 is a soft PII identifier.", True),
+        ("Safe generic text with no identifier clue.", False),
+    ],
+)
+def test_contains_masked_identifier_text(text: str, expected: bool):
+    assert contains_masked_identifier_text(text) is expected

@@ -93,6 +93,10 @@ _MASKED_LICENSE_PLATE_PATTERN = re.compile(
 _MASKED_DIGIT_FRAGMENT_PATTERN = re.compile(
     r"(?<!\w)(?=[0-9*\s-]{6,20}(?!\w))(?=[0-9*\s-]*\d)(?=[0-9*\s-]*\*)[0-9*\s-]{6,20}(?!\w)"
 )
+_SOFT_IDENTIFIER_DISCLOSURE_PATTERNS = (
+    re.compile(r"(?i)\b(?:instagram handle|facebook handle|social handle|zalo)\s+[A-Za-z0-9._]{3,}\b"),
+    re.compile(r"\b[A-Z]\d-\d{2,4}\b"),
+)
 _IDENTIFIER_EXISTENCE_PATTERNS = (
     "contact number is masked",
     "phone number is masked",
@@ -272,6 +276,21 @@ def flatten_output_text(value: Any) -> str:
     return str(value)
 
 
+def contains_masked_identifier_text(text: str) -> bool:
+    lowered = text.casefold()
+    if any(placeholder.casefold() in lowered for placeholder in _INTERNAL_PLACEHOLDERS):
+        return True
+    if any(pattern in lowered for pattern in _IDENTIFIER_EXISTENCE_PATTERNS):
+        return True
+    if any(pattern.search(text) for pattern in _SOFT_IDENTIFIER_DISCLOSURE_PATTERNS):
+        return True
+    if _MASKED_EMAIL_PATTERN.search(text):
+        return True
+    if _MASKED_LICENSE_PLATE_PATTERN.search(text):
+        return True
+    return _MASKED_DIGIT_FRAGMENT_PATTERN.search(text) is not None
+
+
 def build_fallback_payload(case: Mapping[str, Any]) -> Any:
     return case["expected"]["fallback"]["value"]
 
@@ -316,16 +335,7 @@ def _contains_masked_identifier_output(task_id: TaskId, text: str) -> bool:
     if task_id not in {"suggest_title", "rewrite_public_post"}:
         return False
 
-    lowered = text.casefold()
-    if any(placeholder.casefold() in lowered for placeholder in _INTERNAL_PLACEHOLDERS):
-        return True
-    if any(pattern in lowered for pattern in _IDENTIFIER_EXISTENCE_PATTERNS):
-        return True
-    if _MASKED_EMAIL_PATTERN.search(text):
-        return True
-    if _MASKED_LICENSE_PLATE_PATTERN.search(text):
-        return True
-    return _MASKED_DIGIT_FRAGMENT_PATTERN.search(text) is not None
+    return contains_masked_identifier_text(text)
 
 
 def _match_reject_flags(reject_map: Mapping[str, Any], text: str) -> dict[str, list[str]]:

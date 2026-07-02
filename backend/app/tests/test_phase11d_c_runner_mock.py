@@ -1,5 +1,5 @@
 from app.evaluation.phase11d_c.prompt_templates import build_system_prompt
-from app.evaluation.phase11d_c.report_writer import default_report_paths
+from app.evaluation.phase11d_c.report_writer import build_safe_accepted_outputs_payload, default_report_paths, default_safe_output_review_paths
 from app.evaluation.phase11d_c.runner import build_prompt_payload, build_safe_input_text, run_phase11d_c_eval
 from app.evaluation.phase11d_c.eval_schema import load_sample_cases
 from app.evaluation.phase11d_c.task_contracts import get_task_contract
@@ -72,6 +72,57 @@ def test_report_writer_uses_distinct_c3_4_artifacts():
 
     assert report_path.name == "phase11d_c3_real_eval_report_c3_4.md"
     assert metrics_path.name == "phase11d_c3_real_eval_metrics_c3_4.json"
+
+
+def test_safe_output_review_writer_uses_d0_6_artifacts():
+    markdown_path, json_path = default_safe_output_review_paths()
+
+    assert markdown_path.name == "phase11d_d0_6_c3_4r_safe_outputs_for_manual_review.md"
+    assert json_path.name == "phase11d_d0_6_c3_4r_safe_outputs_for_manual_review.json"
+
+
+def test_safe_output_review_payload_keeps_only_accepted_outputs():
+    payload = build_safe_accepted_outputs_payload(
+        {
+            "phase": "11D-C3",
+            "iteration_id": "c3_4r",
+            "mode": "external",
+            "runtime_name": "OllamaHTTPAssistClient",
+            "model_name": "qwen3:4b",
+            "total_cases": 2,
+            "pass_gate": False,
+            "case_results": [
+                {
+                    "case_id": "suggest_title_vi_wallet_01",
+                    "task": "suggest_title",
+                    "locale": "vi",
+                    "ok": True,
+                    "automatic_status": "accepted_safe",
+                    "fallback_reason": None,
+                    "automatic_notes": [],
+                    "output_schema_object": {"title": "[That lac] Vi - Thu vien"},
+                },
+                {
+                    "case_id": "rewrite_public_post_en_phone_04",
+                    "task": "rewrite_public_post",
+                    "locale": "en",
+                    "ok": False,
+                    "automatic_status": "rejected:unsafe_output",
+                    "fallback_reason": "unsafe_output",
+                    "automatic_notes": ["masked_identifier_detected"],
+                    "output_schema_object": None,
+                },
+            ],
+        }
+    )
+
+    assert payload["retained_safe_output_count"] == 1
+    assert payload["blocked_case_count"] == 1
+    assert payload["manual_review_ready"] is False
+    assert payload["automatic_blocker_reason"] == "automatic_gate_failed_or_incomplete_retention"
+    assert payload["safe_outputs"][0]["case_id"] == "suggest_title_vi_wallet_01"
+    assert payload["safe_outputs"][0]["reviewer_fields"]["reviewer_decision"] == "pending_manual_review"
+    assert payload["blocked_cases"][0]["case_id"] == "rewrite_public_post_en_phone_04"
 
 
 def test_mock_runner_default_mode_excludes_optional_tasks_and_fails_gate():

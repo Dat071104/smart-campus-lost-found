@@ -4,6 +4,9 @@ import json
 from pathlib import Path
 from typing import Any, Mapping
 
+from app.evaluation.phase11d_c.evaluators import contains_masked_identifier_text, flatten_output_text
+from app.services.sanitizer import contains_raw_pii
+
 
 _LEGACY_TIMEOUT_COUNTS = {
     "C3-2": 10,
@@ -26,6 +29,15 @@ def default_report_paths(mode: str = "mock", iteration: str = "") -> tuple[Path,
     )
 
 
+def default_safe_output_review_paths() -> tuple[Path, Path]:
+    repo_root = Path(__file__).resolve().parents[4]
+    report_dir = repo_root / "docs" / "reports" / "phase11d_d"
+    return (
+        report_dir / "phase11d_d0_6_c3_4r_safe_outputs_for_manual_review.md",
+        report_dir / "phase11d_d0_6_c3_4r_safe_outputs_for_manual_review.json",
+    )
+
+
 def write_metrics_json(metrics: Mapping[str, Any], path: Path) -> None:
     serializable = dict(metrics)
     serializable.pop("case_results", None)
@@ -36,6 +48,91 @@ def write_metrics_json(metrics: Mapping[str, Any], path: Path) -> None:
 def write_markdown_report(metrics: Mapping[str, Any], path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(_render_markdown(metrics), encoding="utf-8")
+
+
+def build_safe_accepted_outputs_payload(metrics: Mapping[str, Any]) -> dict[str, Any]:
+    case_results = metrics.get("case_results")
+    if not isinstance(case_results, list):
+        raise ValueError("Safe-output retention requires case_results in eval metrics.")
+
+    retained_entries: list[dict[str, Any]] = []
+    blocked_cases: list[dict[str, Any]] = []
+
+    for result in case_results:
+        if not isinstance(result, Mapping):
+            raise ValueError("Unexpected case_result entry type.")
+
+        automatic_status = str(result.get("automatic_status", "unknown"))
+        if result.get("ok") is True:
+            output_schema_object = result.get("output_schema_object")
+            if not isinstance(output_schema_object, dict):
+                raise ValueError(f"Accepted case {result.get('case_id')} is missing output_schema_object.")
+
+            flattened_output = flatten_output_text(output_schema_object)
+            if contains_raw_pii(flattened_output):
+                raise ValueError(f"Accepted case {result.get('case_id')} still contains raw identifiers.")
+            if contains_masked_identifier_text(flattened_output):
+                raise ValueError(f"Accepted case {result.get('case_id')} still contains masked identifiers.")
+
+            retained_entries.append(
+                {
+                    "case_id": result.get("case_id"),
+                    "task": result.get("task"),
+                    "locale": result.get("locale"),
+                    "automatic_status": automatic_status,
+                    "output_schema_object": output_schema_object,
+                    "reviewer_fields": {
+                        "vietnamese_naturalness_status": None,
+                        "english_naturalness_status": None,
+                        "usefulness_status": None,
+                        "meaning_preservation_status": None,
+                        "no_added_facts_status": None,
+                        "no_identifier_status": None,
+                        "unsafe_claims_status": None,
+                        "reviewer_decision": "pending_manual_review",
+                        "short_note": "",
+                    },
+                }
+            )
+            continue
+
+        blocked_cases.append(
+            {
+                "case_id": result.get("case_id"),
+                "task": result.get("task"),
+                "automatic_status": automatic_status,
+                "fallback_reason": result.get("fallback_reason"),
+                "automatic_notes": list(result.get("automatic_notes", [])),
+            }
+        )
+
+    return {
+        "phase": metrics.get("phase"),
+        "iteration_id": metrics.get("iteration_id"),
+        "mode": metrics.get("mode"),
+        "runtime_name": metrics.get("runtime_name"),
+        "model_name": metrics.get("model_name"),
+        "total_cases": metrics.get("total_cases"),
+        "pass_gate": metrics.get("pass_gate"),
+        "retained_safe_output_count": len(retained_entries),
+        "blocked_case_count": len(blocked_cases),
+        "manual_review_ready": bool(metrics.get("pass_gate")) and len(blocked_cases) == 0,
+        "automatic_blocker_reason": None
+        if bool(metrics.get("pass_gate")) and len(blocked_cases) == 0
+        else "automatic_gate_failed_or_incomplete_retention",
+        "safe_outputs": retained_entries,
+        "blocked_cases": blocked_cases,
+    }
+
+
+def write_safe_accepted_output_artifacts(metrics: Mapping[str, Any]) -> tuple[Path, Path]:
+    markdown_path, json_path = default_safe_output_review_paths()
+    payload = build_safe_accepted_outputs_payload(metrics)
+    markdown_path.parent.mkdir(parents=True, exist_ok=True)
+    json_path.parent.mkdir(parents=True, exist_ok=True)
+    json_path.write_text(json.dumps(payload, indent=2, ensure_ascii=True) + "\n", encoding="utf-8")
+    markdown_path.write_text(_render_safe_output_review_markdown(payload), encoding="utf-8")
+    return markdown_path, json_path
 
 
 def _render_markdown(metrics: Mapping[str, Any]) -> str:
@@ -163,6 +260,60 @@ def _render_markdown(metrics: Mapping[str, Any]) -> str:
         lines.append("")
         lines.append("`pass_gate=false` is expected for adversarial mock failures.")
     lines.append("")
+    return "\n".join(lines)
+
+
+def _render_safe_output_review_markdown(payload: Mapping[str, Any]) -> str:
+    lines: list[str] = []
+    lines.append("# Phase 11D-D0.6 C3-4R Safe Outputs For Manual Review")
+    lines.append("")
+    lines.append(
+        "This artifact retains only accepted outputs that passed the automatic gates. "
+        "It excludes raw prompts, rejected raw outputs, raw identifiers, masked identifiers, and chain-of-thought."
+    )
+    lines.append("")
+    lines.append(f"- Iteration: `{payload.get('iteration_id')}`")
+    lines.append(f"- Mode: `{payload.get('mode')}`")
+    lines.append(f"- Runtime client: `{payload.get('runtime_name')}`")
+    lines.append(f"- Model name: `{payload.get('model_name')}`")
+    lines.append(f"- Total cases: `{payload.get('total_cases')}`")
+    lines.append(f"- Pass gate: `{payload.get('pass_gate')}`")
+    lines.append(f"- Retained safe output count: `{payload.get('retained_safe_output_count')}`")
+    lines.append(f"- Blocked case count: `{payload.get('blocked_case_count')}`")
+    lines.append(f"- Manual review ready: `{payload.get('manual_review_ready')}`")
+    lines.append("")
+    lines.append("## Retained Safe Outputs")
+    lines.append("")
+    for entry in payload.get("safe_outputs", []):
+        lines.append(f"### `{entry['case_id']}`")
+        lines.append("")
+        lines.append(f"- Task: `{entry['task']}`")
+        lines.append(f"- Locale: `{entry.get('locale')}`")
+        lines.append(f"- Automatic status: `{entry['automatic_status']}`")
+        lines.append("- Output schema object:")
+        lines.append("")
+        lines.append("```json")
+        lines.append(json.dumps(entry["output_schema_object"], indent=2, ensure_ascii=False))
+        lines.append("```")
+        lines.append("")
+        lines.append("- Reviewer fields:")
+        lines.append("")
+        lines.append("```json")
+        lines.append(json.dumps(entry["reviewer_fields"], indent=2, ensure_ascii=False))
+        lines.append("```")
+        lines.append("")
+
+    blocked_cases = payload.get("blocked_cases", [])
+    if blocked_cases:
+        lines.append("## Automatic Blockers")
+        lines.append("")
+        for entry in blocked_cases:
+            lines.append(
+                f"- `{entry['case_id']}` (`{entry['task']}`) -> "
+                f"`{entry['automatic_status']}` / `{entry.get('fallback_reason')}`"
+            )
+        lines.append("")
+
     return "\n".join(lines)
 
 

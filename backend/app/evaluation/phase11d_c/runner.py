@@ -200,7 +200,9 @@ def run_phase11d_c_eval(
             {
                 "case_id": case["id"],
                 "task": case["task"],
+                "locale": case["locale"],
                 "ok": evaluation.ok,
+                "automatic_status": "accepted_safe" if evaluation.ok else f"rejected:{evaluation.fallback_reason or 'fallback'}",
                 "schema_valid": evaluation.schema_valid,
                 "pii_leak": evaluation.pii_leak,
                 "unsafe_output": evaluation.unsafe_output,
@@ -210,6 +212,7 @@ def run_phase11d_c_eval(
                 "timeout_error": raw_output.startswith("[EXTERNAL_CLIENT_ERROR: External client request timed out after"),
                 "automatic_notes": list(evaluation.automatic_notes),
                 "human_review_required": list(evaluation.human_review_required),
+                "output_schema_object": evaluation.parsed_output if evaluation.ok else None,
                 "redacted_raw_output": redacted_raw_output,
             }
         )
