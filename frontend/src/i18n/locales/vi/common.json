@@ -262,11 +262,26 @@
     }
   },
   "admin": {
-    "title": "Truy cap admin",
-    "description": "Route nay chi dung de chung minh backend role guard o Phase 02.",
+    "title": "Kiem duyet admin",
+    "description": "Xem hang doi bao cao, an bai vi pham, khoi phuc bai da duoc xem xet, va bac bo bao cao khong hop le.",
     "loading": "Dang kiem tra quyen admin.",
     "ready": "Da xac nhan truy cap backend cho admin.",
-    "locked": "Phien hien tai khong co truy cap backend admin."
+    "locked": "Phien hien tai khong co truy cap backend admin.",
+    "loadingQueue": "Dang tai hang doi kiem duyet.",
+    "openTitle": "Bao cao dang mo",
+    "actionedTitle": "Bai da an cho cho khoi phuc",
+    "emptyOpen": "Khong co bao cao dang mo.",
+    "emptyActioned": "Khong co bai dang an nao dang cho khoi phuc.",
+    "reason": "Ly do",
+    "reporter": "Nguoi bao cao",
+    "reportStatus": "Trang thai bao cao",
+    "reportedAt": "Thoi gian bao cao",
+    "hide": "An bai dang",
+    "restore": "Khoi phuc bai dang",
+    "dismiss": "Bac bo bao cao",
+    "hideSuccess": "Da an bai dang thanh cong.",
+    "restoreSuccess": "Da khoi phuc bai dang thanh cong.",
+    "dismissSuccess": "Da bac bo bao cao thanh cong."
   },
   "common": {
     "cardLabel": "Nen tang"

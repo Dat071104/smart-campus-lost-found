@@ -543,12 +543,17 @@ def get_match_candidates(
             message_key="posts.errors.forbidden",
         )
 
+    if post.status != PostStatus.ACTIVE:
+        return []
+
     candidates = (
         db.query(MatchCandidate)
+        .join(MatchCandidate.candidate_post)
         .filter(
             and_(
                 MatchCandidate.source_post_id == post_id,
-                MatchCandidate.system_status == "active"
+                MatchCandidate.system_status == "active",
+                Post.status == PostStatus.ACTIVE,
             )
         )
         .all()

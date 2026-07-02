@@ -262,11 +262,26 @@
     }
   },
   "admin": {
-    "title": "Admin access",
-    "description": "This route only proves backend role protection for Phase 02.",
+    "title": "Admin moderation",
+    "description": "Review reported posts, hide unsafe posts, restore reviewed items, and dismiss invalid reports.",
     "loading": "Checking admin access.",
     "ready": "Admin backend access is available.",
-    "locked": "Admin backend access is not available for this session."
+    "locked": "Admin backend access is not available for this session.",
+    "loadingQueue": "Loading moderation queue.",
+    "openTitle": "Open reports",
+    "actionedTitle": "Hidden posts awaiting restore review",
+    "emptyOpen": "No open reports.",
+    "emptyActioned": "No hidden posts are waiting for restore.",
+    "reason": "Reason",
+    "reporter": "Reporter",
+    "reportStatus": "Report status",
+    "reportedAt": "Reported at",
+    "hide": "Hide post",
+    "restore": "Restore post",
+    "dismiss": "Dismiss report",
+    "hideSuccess": "Post hidden successfully.",
+    "restoreSuccess": "Post restored successfully.",
+    "dismissSuccess": "Report dismissed successfully."
   },
   "common": {
     "cardLabel": "Foundation"
