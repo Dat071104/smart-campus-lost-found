@@ -275,3 +275,101 @@ def test_build_public_preview():
     assert "tran thi binh" not in (location_public or "")
     assert "n**** v**** a" in desc
     assert "t**** t**** b****" in title.lower()
+
+
+# ─────────────────────────────────────────────
+# Phase 11D-D1: Runtime Drift Containment Tests
+# ─────────────────────────────────────────────
+
+
+def test_build_public_preview_is_deterministic_only_by_default():
+    """D1: build_public_preview returns deterministic output even if
+    local_ai_gateway.is_available() would return True. The AI rewrite/soft-PII
+    branch has been removed from sanitizer.py."""
+    title, desc, loc = build_public_preview(
+        post_type="lost",
+        category="wallet",
+        description_private="Mất ví của Nguyễn Văn An gần Thư Viện. SDT: 0938123432",
+        location_text="Thư Viện tầng 1",
+        locale="vi",
+    )
+    # Deterministic title from type/category/location
+    assert title == "[Thất lạc] Ví - Thư Viện tầng 1"
+    # Deterministic sanitized description (no AI rewrite applied)
+    assert "093 *** **32" in desc
+    assert "0938123432" not in desc
+    assert "N**** V**** A" in desc
+    assert "Nguyễn Văn An" not in desc
+    # Location is sanitized deterministically
+    assert loc == "Thư Viện tầng 1"
+
+
+def test_build_public_preview_with_raw_pii_handled_deterministically():
+    """D1: Unsafe/raw-PII-like input is handled by deterministic sanitizer.
+    No AI fallback is needed."""
+    title, desc, loc = build_public_preview(
+        post_type="lost",
+        category="phone",
+        description_private="Call 0938123432 or email test.user@gmail.com",
+        location_text="Library",
+        locale="en",
+    )
+    assert title == "[Lost] Phone - Library"
+    assert "093 *** **32" in desc
+    assert "0938123432" not in desc
+    assert "t***r@gmail.com" in desc
+    assert "test.user@gmail.com" not in desc
+
+
+def test_build_public_preview_en_locale():
+    """D1: English locale produces English deterministic title."""
+    title, desc, loc = build_public_preview(
+        post_type="found",
+        category="student_card",
+        description_private="Found student card near the library. No PII.",
+        location_text="Library main hall",
+        locale="en",
+    )
+    assert title == "[Found] Student card - Library main hall"
+    assert desc == "Found student card near the library. No PII."
+    assert loc == "Library main hall"
+
+
+def test_build_public_preview_vi_locale():
+    """D1: Vietnamese locale produces Vietnamese deterministic title."""
+    title, desc, loc = build_public_preview(
+        post_type="lost",
+        category="key",
+        description_private="Mất chìa khóa phòng học.",
+        location_text="Phòng học",
+        locale="vi",
+    )
+    assert title == "[Thất lạc] Chìa khóa - Phòng học"
+    assert desc == "Mất chìa khóa phòng học."
+    assert loc == "Phòng học"
+
+
+def test_build_public_preview_no_location():
+    """D1: Title without location works deterministically."""
+    title, desc, loc = build_public_preview(
+        post_type="lost",
+        category="electronics",
+        description_private="Lost a laptop.",
+        location_text=None,
+        locale="en",
+    )
+    assert title == "[Lost] Electronics"
+    assert "Lost a laptop." in desc
+    assert loc is None
+
+
+def test_build_public_preview_category_other():
+    """D1: 'other' category falls through deterministically."""
+    title, desc, loc = build_public_preview(
+        post_type="found",
+        category="other",
+        description_private="Found a backpack.",
+        location_text="Near canteen",
+        locale="en",
+    )
+    assert title == "[Found] Other - Near canteen"

@@ -33,6 +33,12 @@ class LocalAIGateway:
             return False
 
     def rewrite_public_post(self, input_text: str, locale: str, category: str) -> str | None:
+        """D1: NOT APPROVED for runtime use.
+        Phase 11D-D0.6 manual review (6/15 pass, 8 needs_revision, 1 blocked)
+        confirmed rewrite_public_post is NOT runtime-ready.
+        Do not call from preview/publish paths. This helper exists for
+        historical/eval context only.
+        """
         if not input_text:
             return input_text
 
@@ -76,6 +82,12 @@ class LocalAIGateway:
             return None
 
     def detect_soft_pii(self, input_text: str, locale: str) -> dict | None:
+        """D1: NOT APPROVED for runtime use.
+        Phase 11D-D0.6 manual review (6/15 pass, 8 needs_revision, 1 blocked)
+        confirmed detect_soft_pii is NOT runtime-ready.
+        Do not call from preview/publish paths. This helper exists for
+        historical/eval context only.
+        """
         if not input_text:
             return {"contains_pii": False, "pii_items": []}
 
