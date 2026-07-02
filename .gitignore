@@ -15,6 +15,7 @@ downloads/
 eggs/
 .eggs/
 lib/
+!frontend/src/lib/
 lib64/
 parts/
 sdist/
@@ -238,6 +239,10 @@ frontend/tailwind.config.d.ts
 backend/.pytest_cache/
 backend/.ruff_cache/
 backend/.mypy_cache/
+
+# Playwright E2E run output (Phase 12C)
+frontend/e2e-results/
+frontend/e2e-report/
 
 # Local agent scratch and audit notes
 .agent_ops/

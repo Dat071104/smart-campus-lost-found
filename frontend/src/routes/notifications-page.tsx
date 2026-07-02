@@ -11,36 +11,44 @@ import {
 
 export function NotificationsPage() {
   const { t } = useTranslation();
-  const { token, isAuthenticated } = useAuth();
+  const { token, isAuthenticated, isLoading: isSessionLoading } = useAuth();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
 
-  if (!isAuthenticated || !token) {
-    return <Navigate to="/login" replace />;
-  }
-
-  // Fetch notifications
+  // All hooks must run unconditionally (Rules of Hooks), so auth-gate via
+  // `enabled` rather than an early return before this point.
   const { data: notifications, isLoading } = useQuery({
     queryKey: ["notifications", token],
-    queryFn: () => getNotifications(token),
-    enabled: Boolean(token),
+    queryFn: () => getNotifications(token!),
+    enabled: Boolean(token) && isAuthenticated,
   });
 
-  // Fetch unread count
   const { data: countData } = useQuery({
     queryKey: ["unread-notifications-count", token],
-    queryFn: () => getUnreadNotificationCount(token),
-    enabled: Boolean(token),
+    queryFn: () => getUnreadNotificationCount(token!),
+    enabled: Boolean(token) && isAuthenticated,
   });
 
-  // Mutation to mark read
   const markReadMutation = useMutation({
-    mutationFn: (id: string) => markNotificationRead(id, token),
+    mutationFn: (id: string) => markNotificationRead(id, token!),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["notifications", token] });
       queryClient.invalidateQueries({ queryKey: ["unread-notifications-count", token] });
     },
   });
+
+  // Route protection. Wait for the session check to finish before redirecting,
+  // otherwise a valid stored token bounces to /login during the initial
+  // isAuthenticated===false render that precedes the /me response.
+  if (!token) {
+    return <Navigate to="/login" replace />;
+  }
+  if (!isSessionLoading && !isAuthenticated) {
+    return <Navigate to="/login" replace />;
+  }
+  if (isSessionLoading || !isAuthenticated) {
+    return null;
+  }
 
   const handleNotificationClick = (notif: any) => {
     if (notif.read_at === null) {

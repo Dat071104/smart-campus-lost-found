@@ -8,24 +8,20 @@ import { fetchMyPosts, resolvePost, fetchMatchCandidates, runMatchCandidates, st
 
 export function MyPostsPage() {
   const { t } = useTranslation();
-  const { token, isAuthenticated } = useAuth();
+  const { token, isAuthenticated, isLoading: isSessionLoading } = useAuth();
   const queryClient = useQueryClient();
 
-  // Route protection
-  if (!isAuthenticated || !token) {
-    return <Navigate to="/login" replace />;
-  }
-
-  // Fetch my posts
+  // Fetch my posts. All hooks must run unconditionally (Rules of Hooks), so
+  // auth-gate via `enabled` rather than an early return before this point.
   const { data: posts, isLoading, isError } = useQuery({
     queryKey: ["my-posts", token],
-    queryFn: () => fetchMyPosts(token),
-    enabled: Boolean(token),
+    queryFn: () => fetchMyPosts(token!),
+    enabled: Boolean(token) && isAuthenticated,
   });
 
   // Mutation for resolving a post
   const resolveMutation = useMutation({
-    mutationFn: (postId: string) => resolvePost(postId, token),
+    mutationFn: (postId: string) => resolvePost(postId, token!),
     onSuccess: () => {
       // Invalidate and refetch my-posts and public-posts
       queryClient.invalidateQueries({ queryKey: ["my-posts", token] });
@@ -36,6 +32,19 @@ export function MyPostsPage() {
       alert(t("myPosts.resolveError"));
     },
   });
+
+  // Route protection. Wait for the session check to finish before redirecting,
+  // otherwise a valid stored token bounces to /login during the initial
+  // isAuthenticated===false render that precedes the /me response.
+  if (!token) {
+    return <Navigate to="/login" replace />;
+  }
+  if (!isSessionLoading && !isAuthenticated) {
+    return <Navigate to="/login" replace />;
+  }
+  if (isSessionLoading || !isAuthenticated) {
+    return null;
+  }
 
   const handleResolve = (postId: string) => {
     if (window.confirm(t("myPosts.markResolved") + "?")) {
