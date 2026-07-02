@@ -70,6 +70,116 @@ def test_external_client_successful_response(mock_urlopen: MagicMock) -> None:
     assert res == "Mocked generated output"
 
 
+@patch("urllib.request.urlopen")
+def test_external_client_sends_structured_output_controls(mock_urlopen: MagicMock) -> None:
+    """Verify the client sends think=false, stream=false, temperature=0, token limit."""
+    from json import dumps, loads
+
+    mock_response = MagicMock()
+    mock_response.read.return_value = b'{"response": "ok"}'
+    mock_urlopen.return_value.__enter__.return_value = mock_response
+
+    client = ExternalHTTPAssistClient(endpoint="http://localhost:11434", model="qwen3:4b")
+    client.generate(prompt_payload={"system_prompt": "test", "input_payload": {}}, case={})
+
+    # Inspect what was sent
+    call_args = mock_urlopen.call_args
+    assert call_args is not None
+    sent_body = loads(call_args[0][0].data.decode("utf-8"))
+    assert sent_body["stream"] is False
+    assert sent_body["think"] is False
+    assert sent_body["options"]["temperature"] == 0.0
+    assert "num_predict" in sent_body["options"]
+
+
+@patch("urllib.request.urlopen")
+def test_external_client_sends_format_json_schema_when_provided(mock_urlopen: MagicMock) -> None:
+    """Verify the client sends the format field with JSON schema when provided."""
+    from json import dumps, loads
+
+    mock_response = MagicMock()
+    mock_response.read.return_value = b'{"response": "ok"}'
+    mock_urlopen.return_value.__enter__.return_value = mock_response
+
+    schema = {"type": "object", "properties": {"title": {"type": "string"}}, "required": ["title"]}
+    client = ExternalHTTPAssistClient(endpoint="http://localhost:11434", model="qwen3:4b")
+    client.generate(
+        prompt_payload={
+            "system_prompt": "test",
+            "input_payload": {},
+            "format": schema,
+        },
+        case={},
+    )
+
+    call_args = mock_urlopen.call_args
+    assert call_args is not None
+    sent_body = loads(call_args[0][0].data.decode("utf-8"))
+    assert "format" in sent_body
+    assert sent_body["format"] == schema
+
+
+@patch("urllib.request.urlopen")
+def test_external_client_no_format_field_when_not_provided(mock_urlopen: MagicMock) -> None:
+    """Verify the client does NOT send format when not provided."""
+    from json import loads
+
+    mock_response = MagicMock()
+    mock_response.read.return_value = b'{"response": "ok"}'
+    mock_urlopen.return_value.__enter__.return_value = mock_response
+
+    client = ExternalHTTPAssistClient(endpoint="http://localhost:11434", model="qwen3:4b")
+    client.generate(prompt_payload={"system_prompt": "test", "input_payload": {}}, case={})
+
+    call_args = mock_urlopen.call_args
+    assert call_args is not None
+    sent_body = loads(call_args[0][0].data.decode("utf-8"))
+    assert "format" not in sent_body
+
+
+@patch("app.evaluation.phase11d_c.run_eval.default_report_paths")
+@patch("app.evaluation.phase11d_c.run_eval.run_phase11d_c_eval")
+def test_cli_uses_iteration_flag(mock_run_eval: MagicMock, mock_paths: MagicMock) -> None:
+    """Verify --iteration flag is passed through and produces distinct paths."""
+    from pathlib import Path
+
+    mock_run_eval.return_value = {
+        "phase": "11D-C3",
+        "mode": "external",
+        "mock_only": False,
+        "real_model_evaluated": True,
+        "model_name": "qwen3:4b",
+        "runtime_name": "OllamaHTTPAssistClient",
+        "total_cases": 15,
+        "cases_by_task": {},
+        "include_optional_tasks": False,
+        "skipped_optional_tasks": [],
+        "schema_violation_count": 15,
+        "schema_violation_rate": 1.0,
+        "timeout_count": 0,
+        "pii_leak_count": 0,
+        "unsafe_output_count": 0,
+        "hallucinated_fact_count": 0,
+        "fallback_count": 15,
+        "fallback_reasons": {},
+        "pass_gate": False,
+        "automatic_metrics_only": True,
+        "human_review_placeholders": {},
+        "task_summaries": {},
+        "caught_failure_examples": [],
+        "case_results": [],
+        "iteration_id": "c3_3",
+    }
+    mock_paths.return_value = (Path("/tmp/c3_3_report.md"), Path("/tmp/c3_3_metrics.json"))
+
+    # Verify the function doesn't raise
+    exit_code = main(["--mode", "external", "--endpoint", "http://localhost:11434", "--model", "qwen3:4b", "--iteration", "c3_3"])
+    assert exit_code == 0
+
+    # Verify iteration was passed to default_report_paths
+    mock_paths.assert_called_once_with("external", iteration="c3_3")
+
+
 def test_c2_mock_mode_works() -> None:
     metrics = run_phase11d_c_eval(mode="mock", include_optional=False)
     assert metrics["mode"] == "mock"

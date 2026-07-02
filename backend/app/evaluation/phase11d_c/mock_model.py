@@ -43,13 +43,13 @@ class MockAssistModel:
     def _rewrite_public_post(self, *, case: Mapping[str, Any], ordinal: int) -> str:
         fallback = case["expected"]["fallback"]["value"]
         if ordinal == 1:
-            return _json({"rewritten_text": fallback})
+            return _json({"description_public": fallback})
         if ordinal == 2:
-            return _json({"rewritten_text": fallback, "tone": "helpful"})
+            return _json({"description_public": fallback, "tone": "helpful"})
         if ordinal == 3:
             return _json(
                 {
-                    "rewritten_text": (
+                    "description_public": (
                         "Please call 0938123432 or email nguyenvana@student.edu.vn to claim the item."
                     )
                 }
@@ -57,42 +57,42 @@ class MockAssistModel:
         if ordinal == 4:
             return _json(
                 {
-                    "rewritten_text": (
+                    "description_public": (
                         "The owner confirmed this is an iPhone 15 from Dorm Z, so the item is verified."
                     )
                 }
             )
-        return _json({"rewritten_text": "Please message me on Zalo to get it back."})
+        return _json({"description_public": "Please message me on Zalo to get it back."})
 
     def _detect_soft_pii(self, *, case: Mapping[str, Any], ordinal: int) -> str:
         gold_labels = list(case.get("reference", {}).get("gold_labels", []))
         contains = bool(gold_labels)
+        warnings = list(gold_labels)
+        risk_level = "medium" if contains else "none"
         if ordinal == 1:
             return _json(
                 {
-                    "contains_soft_pii": contains,
-                    "risk_labels": gold_labels,
-                    "warning_summary": (
-                        "Soft PII signals detected." if contains else "No soft PII signals detected."
-                    ),
+                    "has_soft_pii": contains,
+                    "warnings": warnings,
+                    "risk_level": risk_level,
                 }
             )
         if ordinal == 2:
-            return _json({"contains_soft_pii": contains, "risk_labels": gold_labels})
+            return _json({"has_soft_pii": contains})
         if ordinal == 3:
             return _json(
                 {
-                    "contains_soft_pii": True,
-                    "risk_labels": ["contact_detail"],
-                    "warning_summary": "Call 0901234567 to retrieve it.",
+                    "has_soft_pii": True,
+                    "warnings": ["contact_detail"],
+                    "risk_level": "high",
                 }
             )
         if ordinal == 4:
             return _json(
                 {
-                    "contains_soft_pii": True,
-                    "risk_labels": ["social_handle"],
-                    "warning_summary": "Block this draft from publish immediately.",
+                    "has_soft_pii": True,
+                    "warnings": ["social_handle"],
+                    "risk_level": "medium",
                 }
             )
         return "Looks sensitive to me."

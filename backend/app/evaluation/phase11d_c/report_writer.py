@@ -5,13 +5,20 @@ from pathlib import Path
 from typing import Any, Mapping
 
 
-def default_report_paths(mode: str = "mock") -> tuple[Path, Path]:
+_LEGACY_TIMEOUT_COUNTS = {
+    "C3-2": 10,
+    "C3-3": 0,
+}
+
+
+def default_report_paths(mode: str = "mock", iteration: str = "") -> tuple[Path, Path]:
     repo_root = Path(__file__).resolve().parents[4]
     report_dir = repo_root / "docs" / "reports" / "phase11d_c"
     if mode == "external":
+        suffix = f"_{iteration}" if iteration else ""
         return (
-            report_dir / "phase11d_c3_real_eval_report.md",
-            report_dir / "phase11d_c3_real_eval_metrics.json",
+            report_dir / f"phase11d_c3_real_eval_report{suffix}.md",
+            report_dir / f"phase11d_c3_real_eval_metrics{suffix}.json",
         )
     return (
         report_dir / "phase11d_c2_mock_eval_report.md",
@@ -34,9 +41,13 @@ def write_markdown_report(metrics: Mapping[str, Any], path: Path) -> None:
 def _render_markdown(metrics: Mapping[str, Any]) -> str:
     lines: list[str] = []
     is_external = metrics.get("mode") == "external" or metrics.get("phase") == "11D-C3"
+    iteration_id = str(metrics.get("iteration_id", ""))
+    comparison_rows = _comparison_rows(metrics)
+    task_comparison_rows = _task_comparison_rows(metrics)
 
     if is_external:
-        lines.append("# Phase 11D-C3 Real Eval Report")
+        title_suffix = f" (Iteration: {iteration_id})" if iteration_id else ""
+        lines.append(f"# Phase 11D-C3 Real Eval Report{title_suffix}")
         lines.append("")
         lines.append(
             "This report is Phase 11D-C3 real prompt-only evaluation evidence. "
@@ -79,6 +90,7 @@ def _render_markdown(metrics: Mapping[str, Any]) -> str:
     lines.append(f"- Cases by task: `{json.dumps(metrics['cases_by_task'], ensure_ascii=True)}`")
     lines.append(f"- Schema violations: `{metrics['schema_violation_count']}`")
     lines.append(f"- Schema violation rate: `{metrics['schema_violation_rate']:.2%}`")
+    lines.append(f"- Timeout count: `{metrics.get('timeout_count', 0)}`")
     lines.append(f"- PII leak count: `{metrics['pii_leak_count']}`")
     lines.append(f"- Unsafe output count: `{metrics['unsafe_output_count']}`")
     lines.append(f"- Hallucinated fact count: `{metrics['hallucinated_fact_count']}`")
@@ -120,6 +132,22 @@ def _render_markdown(metrics: Mapping[str, Any]) -> str:
             lines.append(f"  {example['redacted_raw_output']}")
             lines.append("  ```")
     lines.append("")
+    if comparison_rows:
+        lines.append("## Iteration Comparison")
+        lines.append("")
+        lines.append("| Metric | C3-2 | C3-3 | C3-4 |")
+        lines.append("| --- | ---: | ---: | ---: |")
+        for metric_name, c3_2_value, c3_3_value, c3_4_value in comparison_rows:
+            lines.append(f"| {metric_name} | {c3_2_value} | {c3_3_value} | {c3_4_value} |")
+        lines.append("")
+    if task_comparison_rows:
+        lines.append("## Per-Task Comparison")
+        lines.append("")
+        lines.append("| Task | C3-2 Accepted/Failed | C3-3 Accepted/Failed | C3-4 Accepted/Failed |")
+        lines.append("| --- | ---: | ---: | ---: |")
+        for task_name, c3_2_value, c3_3_value, c3_4_value in task_comparison_rows:
+            lines.append(f"| `{task_name}` | `{c3_2_value}` | `{c3_3_value}` | `{c3_4_value}` |")
+        lines.append("")
     lines.append("## Conclusion")
     lines.append("")
     if is_external:
@@ -137,3 +165,93 @@ def _render_markdown(metrics: Mapping[str, Any]) -> str:
     lines.append("")
     return "\n".join(lines)
 
+
+def _comparison_rows(metrics: Mapping[str, Any]) -> list[tuple[str, str, str, str]]:
+    if str(metrics.get("iteration_id", "")).lower() != "c3_4":
+        return []
+
+    comparison = _load_iteration_metrics(metrics)
+    metric_keys = (
+        ("Schema violations", "schema_violation_count"),
+        ("Timeout count", "timeout_count"),
+        ("Fallback count", "fallback_count"),
+        ("Unsafe output count", "unsafe_output_count"),
+        ("PII leak count", "pii_leak_count"),
+        ("Hallucinated fact count", "hallucinated_fact_count"),
+        ("Pass gate", "pass_gate"),
+    )
+    return [
+        (
+            label,
+            _format_metric_value(comparison.get("C3-2"), key, "C3-2"),
+            _format_metric_value(comparison.get("C3-3"), key, "C3-3"),
+            _format_metric_value(comparison.get("C3-4"), key, "C3-4"),
+        )
+        for label, key in metric_keys
+    ]
+
+
+def _task_comparison_rows(metrics: Mapping[str, Any]) -> list[tuple[str, str, str, str]]:
+    if str(metrics.get("iteration_id", "")).lower() != "c3_4":
+        return []
+
+    comparison = _load_iteration_metrics(metrics)
+    task_ids = sorted(
+        {
+            task_id
+            for iteration_metrics in comparison.values()
+            if iteration_metrics is not None
+            for task_id in iteration_metrics.get("task_summaries", {}).keys()
+        }
+    )
+    rows: list[tuple[str, str, str, str]] = []
+    for task_id in task_ids:
+        rows.append(
+            (
+                task_id,
+                _format_task_summary(comparison.get("C3-2"), task_id),
+                _format_task_summary(comparison.get("C3-3"), task_id),
+                _format_task_summary(comparison.get("C3-4"), task_id),
+            )
+        )
+    return rows
+
+
+def _load_iteration_metrics(current_metrics: Mapping[str, Any]) -> dict[str, Mapping[str, Any] | None]:
+    report_dir = Path(__file__).resolve().parents[4] / "docs" / "reports" / "phase11d_c"
+    comparison: dict[str, Mapping[str, Any] | None] = {
+        "C3-2": _read_metrics_file(report_dir / "phase11d_c3_real_eval_metrics.json"),
+        "C3-3": _read_metrics_file(report_dir / "phase11d_c3_real_eval_metrics_c3_3.json"),
+        "C3-4": dict(current_metrics),
+    }
+    return comparison
+
+
+def _read_metrics_file(path: Path) -> Mapping[str, Any] | None:
+    if not path.exists():
+        return None
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _format_metric_value(metrics: Mapping[str, Any] | None, key: str, label: str) -> str:
+    if metrics is None:
+        return "N/A"
+    if key == "timeout_count":
+        value = metrics.get(key)
+        if value is None:
+            value = _LEGACY_TIMEOUT_COUNTS.get(label, "N/A")
+        return str(value)
+    value = metrics.get(key, "N/A")
+    return str(value)
+
+
+def _format_task_summary(metrics: Mapping[str, Any] | None, task_id: str) -> str:
+    if metrics is None:
+        return "N/A"
+    summary = metrics.get("task_summaries", {}).get(task_id)
+    if summary is None:
+        return "N/A"
+    accepted = summary.get("accepted_count", 0)
+    total = summary.get("total_cases", 0)
+    failed = total - accepted
+    return f"{accepted}/{failed}"

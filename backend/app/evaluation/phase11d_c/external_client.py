@@ -16,7 +16,7 @@ class ExternalHTTPAssistClient:
         self,
         endpoint: str | None = None,
         model: str | None = None,
-        timeout_seconds: float = 30.0,
+        timeout_seconds: float = 120.0,
     ) -> None:
         self.endpoint = endpoint or os.environ.get("EXTERNAL_AI_ENDPOINT")
         self.model_name = model or os.environ.get("EXTERNAL_AI_MODEL")
@@ -43,23 +43,38 @@ class ExternalHTTPAssistClient:
     def generate(self, *, prompt_payload: Mapping[str, Any], case: Mapping[str, Any]) -> str:
         """
         Sends the prompt payload to the external HTTP endpoint and returns the raw text response.
+
+        Structured output controls applied:
+        - stream: false
+        - think: false (top-level field for Ollama)
+        - options.temperature: 0
+        - options.num_predict: conservative token limit
+        - format: JSON schema object when provided (for Ollama structured output)
+        - No model_path, no adapter_path, no local file loading
         """
         url = self.endpoint.rstrip("/")
         if "/api/" not in url:
             url = f"{url}/api/generate"
 
-        prompt_text = json.dumps(prompt_payload.get("input_payload", {}), ensure_ascii=False)
+        # Use pre-assembled prompt if provided, otherwise fall back to input_payload JSON dump
+        prompt_text = prompt_payload.get("prompt") or json.dumps(prompt_payload.get("input_payload", {}), ensure_ascii=False)
         system_text = prompt_payload.get("system_prompt", "")
+        json_format = prompt_payload.get("format")
 
-        data = {
+        data: dict[str, Any] = {
             "model": self.model_name,
             "prompt": prompt_text,
             "system": system_text,
             "stream": False,
+            "think": False,
             "options": {
                 "temperature": 0.0,
+                "num_predict": 512,
             },
         }
+
+        if json_format is not None:
+            data["format"] = json_format
 
         req = urllib.request.Request(
             url,

@@ -42,8 +42,20 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--model",
         help="External runtime model name (for external mode).",
     )
+    parser.add_argument(
+        "--timeout",
+        type=float,
+        default=120.0,
+        help="Per-request timeout in seconds for external mode (default: 120).",
+    )
+    parser.add_argument(
+        "--iteration",
+        default="",
+        help="Iteration identifier (e.g. c3_3) for producing distinct report artifacts.",
+    )
     args = parser.parse_args(argv)
 
+    # Validate --model-path / --adapter-path refused (already done above)
     client = None
     if args.mode == "external":
         endpoint = args.endpoint or os.environ.get("EXTERNAL_AI_ENDPOINT")
@@ -54,7 +66,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "Specify them via --endpoint and --model CLI arguments, "
                 "or EXTERNAL_AI_ENDPOINT and EXTERNAL_AI_MODEL environment variables."
             )
-        client = OllamaHTTPAssistClient(endpoint=endpoint, model=model_name)
+        client = OllamaHTTPAssistClient(endpoint=endpoint, model=model_name, timeout_seconds=args.timeout)
 
     tasks = None
     if args.limit_priority:
@@ -66,12 +78,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         model=client,
         tasks=tasks,
     )
-    report_path, metrics_path = default_report_paths(args.mode)
+
+    # Record iteration identifier in metrics if provided
+    if args.iteration:
+        metrics["iteration_id"] = args.iteration
+
+    report_path, metrics_path = default_report_paths(args.mode, iteration=args.iteration)
     write_markdown_report(metrics, report_path)
     write_metrics_json(metrics, metrics_path)
 
     phase_label = metrics.get("phase", "11D-C2")
-    print(f"Phase {phase_label} eval runner completed in {args.mode} mode.")
+    iteration_tag = f" (iteration: {args.iteration})" if args.iteration else ""
+    print(f"Phase {phase_label}{iteration_tag} eval runner completed in {args.mode} mode.")
     print(f"Report path: {report_path}")
     print(f"Metrics path: {metrics_path}")
     print(f"Pass gate: {metrics['pass_gate']}")

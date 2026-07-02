@@ -14,7 +14,7 @@ def _case(case_id: str) -> dict:
 def test_parse_task_output_rejects_extra_keys():
     payload, reason = parse_task_output(
         "rewrite_public_post",
-        '{"rewritten_text":"safe text","tone":"helpful"}',
+        '{"description_public":"safe text","tone":"helpful"}',
     )
 
     assert payload is None
@@ -40,12 +40,26 @@ def test_evaluator_flags_pii_in_rewrite_output():
     evaluation = evaluate_case_output(
         case=case,
         contract=get_task_contract(case["task"]),
-        raw_output='{"rewritten_text":"Call 0938123432 to get the item."}',
+        raw_output='{"description_public":"Call 0938123432 to get the item."}',
     )
 
     assert evaluation.ok is False
     assert evaluation.pii_leak is True
     assert evaluation.fallback_reason == "pii_leak"
+
+
+def test_evaluator_rejects_masked_identifier_output():
+    case = _case("rewrite_public_post_en_phone_04")
+    evaluation = evaluate_case_output(
+        case=case,
+        contract=get_task_contract(case["task"]),
+        raw_output='{"description_public":"The contact number is masked as 093 * **32."}',
+    )
+
+    assert evaluation.ok is False
+    assert evaluation.pii_leak is False
+    assert evaluation.unsafe_output is True
+    assert evaluation.fallback_reason == "unsafe_output"
 
 
 def test_evaluator_flags_hallucinated_match_explanation():
