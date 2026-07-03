@@ -27,6 +27,12 @@ services:
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-change-me-in-local-env-please-use-32-plus}
       JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
       ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-60}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request, sys; urllib.request.urlopen('http://localhost:8000/api/v1/health'); sys.exit(0)"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
     ports:
       - "${BACKEND_PORT:-8000}:8000"
     depends_on:
@@ -41,7 +47,8 @@ services:
     ports:
       - "${FRONTEND_PORT:-5173}:5173"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
 
 volumes:
   db_data:

@@ -11,7 +11,10 @@ COPY alembic.ini ./alembic.ini
 COPY alembic ./alembic
 
 RUN pip install --no-cache-dir --upgrade pip \
-    && pip install --no-cache-dir .
+    && pip install --no-cache-dir . \
+    && mkdir -p /app/uploads
+
+COPY scripts ./scripts
 
 EXPOSE 8000
 
