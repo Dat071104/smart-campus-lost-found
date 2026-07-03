@@ -32,10 +32,10 @@ from app.services.sanitizer import build_public_preview
 DEMO_PASSWORD = "DemoPassword123!"
 DEMO_NAMESPACE = UUID("1d8909f5-12d0-4c0d-9c69-1b7f4d1e2a12")
 DEMO_EMAILS = {
-    "lost_user": "demo-lost-user@demo.invalid",
-    "found_user": "demo-found-user@demo.invalid",
-    "third_user": "demo-third-user@demo.invalid",
-    "admin": "demo-admin@demo.invalid",
+    "lost_user": "demo-lost-user@example.com",
+    "found_user": "demo-found-user@example.com",
+    "third_user": "demo-third-user@example.com",
+    "admin": "demo-admin@example.com",
 }
 
 TRUNCATE_SQL = """

@@ -33,10 +33,10 @@ All accounts are synthetic. Password for every seeded account:
 
 | Role | Email | Locale | Purpose |
 | --- | --- | --- | --- |
-| Lost-item user | `demo-lost-user@demo.invalid` | EN | Owns the seeded lost student-card-like post and starts the seeded match/chat path. |
-| Found-item user | `demo-found-user@demo.invalid` | VI | Owns found items and receives the seeded chat/notification path. |
-| Third user | `demo-third-user@demo.invalid` | EN | Owns unrelated posts and reports a seeded post. |
-| Admin | `demo-admin@demo.invalid` | EN | Uses the admin report queue for hide/restore/dismiss flows. |
+| Lost-item user | `demo-lost-user@example.com` | EN | Owns the seeded lost student-card-like post and starts the seeded match/chat path. |
+| Found-item user | `demo-found-user@example.com` | VI | Owns found items and receives the seeded chat/notification path. |
+| Third user | `demo-third-user@example.com` | EN | Owns unrelated posts and reports a seeded post. |
+| Admin | `demo-admin@example.com` | EN | Uses the admin report queue for hide/restore/dismiss flows. |
 
 ## Posts
 
@@ -46,11 +46,11 @@ demonstrated.
 
 | Stable Seed Key | Type | Category | Owner | Status | Demo Use |
 | --- | --- | --- | --- | --- | --- |
-| `lost_student_card` | lost | student_card | `demo-lost-user@demo.invalid` | active | Public privacy preview, match source, chat path. |
-| `found_student_card` | found | student_card | `demo-found-user@demo.invalid` | active | Match-ready pair for `lost_student_card`. |
-| `lost_wallet` | lost | wallet | `demo-third-user@demo.invalid` | active | Feed/search/filter demo. |
-| `found_phone` | found | phone | `demo-found-user@demo.invalid` | active | Reportable post for admin moderation. |
-| `found_key` | found | key | `demo-third-user@demo.invalid` | active | Feed/search/filter demo. |
+| `lost_student_card` | lost | student_card | `demo-lost-user@example.com` | active | Public privacy preview, match source, chat path. |
+| `found_student_card` | found | student_card | `demo-found-user@example.com` | active | Match-ready pair for `lost_student_card`. |
+| `lost_wallet` | lost | wallet | `demo-third-user@example.com` | active | Feed/search/filter demo. |
+| `found_phone` | found | phone | `demo-found-user@example.com` | active | Reportable post for admin moderation. |
+| `found_key` | found | key | `demo-third-user@example.com` | active | Feed/search/filter demo. |
 
 ## Match, Chat, Report State
 

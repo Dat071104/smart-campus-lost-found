@@ -8,6 +8,10 @@ Phase 12D adds a deterministic local demo reset/seed script plus demo,
 rollback, and seed inventory documentation. The seed/reset path was run in this
 session and verified against the local PostgreSQL database.
 
+Phase 13B correction: the seeded demo emails use `example.com`, not
+`demo.invalid`, because runtime auth validation rejects special-use `.invalid`
+addresses on login.
+
 ## Scope
 
 Included:
@@ -57,10 +61,10 @@ Accounts use password `DemoPassword123!`.
 
 | Email | Role | Locale |
 | --- | --- | --- |
-| `demo-lost-user@demo.invalid` | user | en |
-| `demo-found-user@demo.invalid` | user | vi |
-| `demo-third-user@demo.invalid` | user | en |
-| `demo-admin@demo.invalid` | admin | en |
+| `demo-lost-user@example.com` | user | en |
+| `demo-found-user@example.com` | user | vi |
+| `demo-third-user@example.com` | user | en |
+| `demo-admin@example.com` | admin | en |
 
 | Seed Key | Type | Category | Status | Purpose |
 | --- | --- | --- | --- | --- |

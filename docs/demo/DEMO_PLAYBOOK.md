@@ -28,7 +28,7 @@ All seeded credentials use password `DemoPassword123!`.
 
 Use `USE_LOCAL_AI=false` or the default disabled AI config.
 
-1. Log in as `demo-lost-user@demo.invalid`.
+1. Log in as `demo-lost-user@example.com`.
 2. Open the feed and find `FAKE DEMO - [Lost] Student card`.
 3. Confirm public text is generic and marked `FAKE DEMO`.
 4. Create a new lost/found draft manually if desired, preview it, then publish.
@@ -64,12 +64,12 @@ Expected result: the seeded active public posts are visible and clearly marked
 
 ## Matching / Chat
 
-1. Log in as `demo-lost-user@demo.invalid`.
+1. Log in as `demo-lost-user@example.com`.
 2. Open "My Posts".
 3. Use the lost student-card-like post and inspect match candidates.
 4. Open the existing chat/conversation path.
 5. Send a short synthetic message if needed.
-6. Optionally log in as `demo-found-user@demo.invalid` to view the other side.
+6. Optionally log in as `demo-found-user@example.com` to view the other side.
 
 Expected result: the seeded student-card-like lost/found pair has one active
 match candidate, one active match, and one active conversation. Non-participants
@@ -77,7 +77,7 @@ must not be able to read the conversation.
 
 ## Admin Report Hide / Restore / Dismiss
 
-1. Log in as `demo-admin@demo.invalid`.
+1. Log in as `demo-admin@example.com`.
 2. Open the admin report queue.
 3. Confirm one open privacy report exists for the seeded found phone post.
 4. Hide the reported post.
@@ -92,8 +92,8 @@ used or claimed.
 
 ## VI / EN Smoke
 
-1. Log in as `demo-found-user@demo.invalid` to cover a VI-locale seeded user.
-2. Log in as `demo-lost-user@demo.invalid` or `demo-admin@demo.invalid` to
+1. Log in as `demo-found-user@example.com` to cover a VI-locale seeded user.
+2. Log in as `demo-lost-user@example.com` or `demo-admin@example.com` to
    cover EN-locale seeded users.
 3. Navigate feed, detail, chat, and admin/report surfaces where available.
 
