@@ -4,40 +4,48 @@ Privacy-first campus lost-and-found web app with deterministic PII masking, expl
 
 ## Current Status
 
-This repository is currently in Phase 00: scope lock and architecture setup.
+Phase 13C (final submission) — all 13 phases complete and verified.
 
-Committed work in this phase is documentation-first:
+The application runs locally via Docker Compose (PostgreSQL/pgvector, FastAPI backend, Vite frontend). Full Playwright E2E (18 passing), deterministic demo seed, and production-like smoke verification are documented.
 
-- product scope and MVP boundaries
-- privacy and masking policy
-- match control policy
-- bilingual and i18n policy
-- draft architecture and ERD
-- AI model selection and evaluation policy
-- demo and audit preparation
+**Core principle**: The app runs safely without AI. Rule-based masking is the authoritative source of truth for public-safe content. Local AI (Mode 1) provides optional category suggestion only, behind deterministic fallback.
 
-Application code is intentionally deferred to later phases.
+## Quick Start
 
-## Planned Stack
+See [Final Demo Script](docs/final/FINAL_DEMO_SCRIPT.md) for a complete repeatable walkthrough.
+
+Minimal:
+```bash
+cp .env.example .env
+docker compose -f infra/docker-compose.yml up -d --build
+docker compose -f infra/docker-compose.yml exec backend python -m alembic upgrade head
+docker compose -f infra/docker-compose.yml exec backend python scripts/demo_seed.py --reset
+```
+
+## Final Documentation
+
+| Document | Description |
+|----------|-------------|
+| [Final Report](docs/final/FINAL_REPORT.md) | Executive summary, evidence map, included/excluded/future |
+| [Demo Script](docs/final/FINAL_DEMO_SCRIPT.md) | Repeatable walkthrough from clone to browser demo |
+| [AI Evidence Appendix](docs/final/AI_EVIDENCE_APPENDIX.md) | AI claims, modes, safety boundaries, evaluation limits |
+| [Security & Privacy Appendix](docs/final/SECURITY_PRIVACY_APPENDIX.md) | 10 verified privacy boundaries, sanitizer, auth |
+| [Deployment Appendix](docs/final/DEPLOYMENT_APPENDIX.md) | Docker Compose architecture, quick-start, verification |
+| [Known Limitations](docs/final/KNOWN_LIMITATIONS.md) | Residual risks by area |
+| [Submission Checklist](docs/final/SUBMISSION_CHECKLIST.md) | Pre-submission audit checklist |
+| [Docker Readiness](docs/deploy/DOCKER_READINESS.md) | Docker Compose details and commands |
+| [Production-Like Smoke](docs/deploy/PRODUCTION_LIKE_SMOKE.md) | Fresh compose smoke procedure |
+| [Demo Playbook](docs/demo/DEMO_PLAYBOOK.md) | Phase 12D seeded demo walkthrough |
+
+## Tech Stack
 
 - Frontend: React + Vite + TypeScript + Tailwind CSS
-- Frontend support: react-i18next, React Hook Form, Zod, TanStack Query
 - Backend: FastAPI + Pydantic + SQLAlchemy 2.x + Alembic
 - Data: PostgreSQL + pgvector
-- Auth: JWT/session with optional Google OAuth
-- AI optional path: Ollama-hosted local models after core MVP
-
-## Documentation Map
-
-- [Product Scope](docs/product/PRODUCT_SCOPE.md)
-- [MVP Scope](docs/product/MVP_SCOPE.md)
-- [Privacy Masking Policy](docs/security/PRIVACY_MASKING_POLICY.md)
-- [Match Control Policy](docs/product/MATCH_CONTROL_POLICY.md)
-- [Tech Stack](docs/architecture/TECH_STACK.md)
-- [ERD Draft](docs/architecture/ERD_DRAFT.md)
-- [Model Selection Policy](docs/ai/MODEL_SELECTION_POLICY.md)
-- [AI Evaluation Plan](docs/ai/AI_EVALUATION_PLAN.md)
+- Auth: JWT/session
+- AI: Local optional path (Ollama/Qwen, category suggestion only)
+- Infrastructure: Docker Compose
 
 ## Phase Principle
 
-The MVP must run without OCR, fine-tuning, push notifications, native mobile apps, or local AI. Rule-based masking is the mandatory source of truth for public-safe content.
+The MVP must run without OCR, fine-tuning, push notifications, native mobile apps, or local AI as a dependency. Rule-based masking is the mandatory source of truth for public-safe content.
