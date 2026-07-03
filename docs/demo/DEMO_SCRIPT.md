@@ -1,5 +1,8 @@
 # Demo Script
 
+Phase 12D note: `docs/demo/DEMO_PLAYBOOK.md` is the authoritative repeatable
+demo playbook. This file is retained as the older scenario outline.
+
 ## Demo objective
 
 Chung minh ung dung co the xu ly lost & found an toan ma khong can chinh tay DB hay bat AI local.
