@@ -26,8 +26,8 @@ def _settings(*, use_local_ai: bool = True, mode: str = "local_demo") -> SimpleN
     return SimpleNamespace(
         use_local_ai=use_local_ai,
         local_ai_mode=mode,
-        local_ai_model="Qwen/Qwen3-4B-Instruct-2507",
-        local_ai_timeout_ms=1500,
+        local_ai_model="gemma3:4b",
+        local_ai_timeout_ms=12000,
         local_ai_model_path=None,
         local_ai_url="http://localhost:11434",
     )

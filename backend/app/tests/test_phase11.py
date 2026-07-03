@@ -142,39 +142,39 @@ def test_regex_pre_mask_runs_before_ai(monkeypatch):
     settings = get_settings()
     monkeypatch.setattr(settings, "use_local_ai", True)
 
-    called_with_text = None
     raw_description = "toi gap nguyen van an o san bong. Contact 0938123432"
     expected_sanitized = "toi gap n**** v**** a o san bong. Contact 093 *** **32"
 
-    def mock_rewrite(input_text, locale, category):
-        nonlocal called_with_text
-        called_with_text = input_text
-        return "Polite description without PII"
-
     with patch.object(local_ai_gateway, "health_check", return_value=True), \
-         patch.object(local_ai_gateway, "rewrite_public_post", side_effect=mock_rewrite), \
+         patch.object(local_ai_gateway, "rewrite_public_post", side_effect=AssertionError("rewrite path must stay disabled")), \
          patch.object(local_ai_gateway, "detect_soft_pii", return_value={"contains_pii": False}):
 
-        build_public_preview(
+        _title, desc, _loc = build_public_preview(
             post_type="lost",
             category="phone",
             description_private=raw_description,
             location_text="Library",
             locale="vi",
         )
-        # Verify the AI was called with the pre-masked/sanitized text, not raw PII!
-        assert called_with_text == expected_sanitized
-        assert "nguyen van an" not in called_with_text
-        assert "0938123432" not in called_with_text
+        assert desc == expected_sanitized
+        assert "nguyen van an" not in desc
+        assert "0938123432" not in desc
 
 
 def test_suggest_category_works_under_local_ai(client, db_session, monkeypatch):
     settings = get_settings()
     monkeypatch.setattr(settings, "use_local_ai", True)
+    monkeypatch.setattr(settings, "local_ai_mode", "local_demo")
     auth_headers = _build_auth_headers(db_session)
 
-    with patch.object(local_ai_gateway, "health_check", return_value=True), \
-         patch.object(local_ai_gateway, "suggest_category", return_value="phone") as mock_suggest:
+    with patch("app.api.routes.posts.suggest_category_ai") as mock_suggest:
+        mock_suggest.return_value = {
+            "ok": True,
+            "category": "phone",
+            "source": "ai",
+            "reason": "ok",
+            "latency_ms": 12,
+        }
 
         payload = {
             "post_type": "lost",
@@ -194,22 +194,29 @@ def test_suggest_category_works_under_local_ai(client, db_session, monkeypatch):
 def test_suggest_category_receives_sanitized_description_only(client, db_session, monkeypatch):
     settings = get_settings()
     monkeypatch.setattr(settings, "use_local_ai", True)
+    monkeypatch.setattr(settings, "local_ai_mode", "local_demo")
     auth_headers = _build_auth_headers(db_session)
 
-    captured_input = None
+    captured_request = None
     raw_description = (
         "Toi gap nguyen van an o san bong, goi 0938123432, email nguyenvana@student.edu.vn, "
         "MSSV 2251120345, CCCD 079203004525, bien so 59A1-12345"
     )
     expected_sanitized = sanitize_text(raw_description)
 
-    def mock_suggest(input_text, locale):
-        nonlocal captured_input
-        captured_input = input_text
-        return "wallet"
+    def mock_suggest(request, *, settings=None, client=None):
+        nonlocal captured_request
+        captured_request = request
+        assert client is None
+        return {
+            "ok": True,
+            "category": "wallet",
+            "source": "ai",
+            "reason": "ok",
+            "latency_ms": 8,
+        }
 
-    with patch.object(local_ai_gateway, "health_check", return_value=True), \
-         patch.object(local_ai_gateway, "suggest_category", side_effect=mock_suggest):
+    with patch("app.api.routes.posts.suggest_category_ai", side_effect=mock_suggest):
 
         payload = {
             "post_type": "lost",
@@ -224,28 +231,29 @@ def test_suggest_category_receives_sanitized_description_only(client, db_session
         data = response.json()
 
         assert data["category"] == "wallet"
-        assert captured_input == expected_sanitized
-        assert "nguyen van an" not in captured_input
-        assert "0938123432" not in captured_input
-        assert "nguyenvana@student.edu.vn" not in captured_input
-        assert "2251120345" not in captured_input
-        assert "079203004525" not in captured_input
-        assert "59A1-12345" not in captured_input
-        assert "n**** v**** a" in captured_input
-        assert "093 *** **32" in captured_input
-        assert "n***a@student.edu.vn" in captured_input
-        assert "225****345" in captured_input
-        assert "079******525" in captured_input
-        assert "59A1-***45" in captured_input
+        assert captured_request is not None
+        assert captured_request.sanitized_text == expected_sanitized
+        assert "nguyen van an" not in captured_request.sanitized_text
+        assert "0938123432" not in captured_request.sanitized_text
+        assert "nguyenvana@student.edu.vn" not in captured_request.sanitized_text
+        assert "2251120345" not in captured_request.sanitized_text
+        assert "079203004525" not in captured_request.sanitized_text
+        assert "59A1-12345" not in captured_request.sanitized_text
+        assert "n**** v**** a" in captured_request.sanitized_text
+        assert "093 *** **32" in captured_request.sanitized_text
+        assert "n***a@student.edu.vn" in captured_request.sanitized_text
+        assert "225****345" in captured_request.sanitized_text
+        assert "079******525" in captured_request.sanitized_text
+        assert "59A1-***45" in captured_request.sanitized_text
 
 
 def test_suggest_category_failure_does_not_block_creation(client, db_session, monkeypatch):
     settings = get_settings()
     monkeypatch.setattr(settings, "use_local_ai", True)
+    monkeypatch.setattr(settings, "local_ai_mode", "local_demo")
     auth_headers = _build_auth_headers(db_session)
 
-    with patch.object(local_ai_gateway, "health_check", return_value=True), \
-         patch.object(local_ai_gateway, "suggest_category", side_effect=Exception("Ollama down")) as mock_suggest:
+    with patch("app.api.routes.posts.suggest_category_ai", side_effect=Exception("Ollama down")) as mock_suggest:
 
         payload = {
             "post_type": "lost",
@@ -264,21 +272,21 @@ def test_suggest_category_failure_does_not_block_creation(client, db_session, mo
 def test_suggest_category_failure_with_raw_pii_still_uses_sanitized_input(client, db_session, monkeypatch):
     settings = get_settings()
     monkeypatch.setattr(settings, "use_local_ai", True)
+    monkeypatch.setattr(settings, "local_ai_mode", "local_demo")
     auth_headers = _build_auth_headers(db_session)
 
-    captured_input = None
+    captured_request = None
     raw_description = (
         "Toi mat vi, goi 0938123432, email nguyenvana@student.edu.vn, "
         "MSSV 2251120345, CCCD 079203004525, bien so 59A1-12345"
     )
 
-    def mock_suggest(input_text, locale):
-        nonlocal captured_input
-        captured_input = input_text
+    def mock_suggest(request, *, settings=None, client=None):
+        nonlocal captured_request
+        captured_request = request
         raise Exception("Ollama down")
 
-    with patch.object(local_ai_gateway, "health_check", return_value=True), \
-         patch.object(local_ai_gateway, "suggest_category", side_effect=mock_suggest):
+    with patch("app.api.routes.posts.suggest_category_ai", side_effect=mock_suggest):
 
         payload = {
             "post_type": "lost",
@@ -291,12 +299,13 @@ def test_suggest_category_failure_with_raw_pii_still_uses_sanitized_input(client
         data = response.json()
 
         assert data["category"] == "other"
-        assert captured_input == sanitize_text(raw_description)
-        assert "0938123432" not in captured_input
-        assert "nguyenvana@student.edu.vn" not in captured_input
-        assert "2251120345" not in captured_input
-        assert "079203004525" not in captured_input
-        assert "59A1-12345" not in captured_input
+        assert captured_request is not None
+        assert captured_request.sanitized_text == sanitize_text(raw_description)
+        assert "0938123432" not in captured_request.sanitized_text
+        assert "nguyenvana@student.edu.vn" not in captured_request.sanitized_text
+        assert "2251120345" not in captured_request.sanitized_text
+        assert "079203004525" not in captured_request.sanitized_text
+        assert "59A1-12345" not in captured_request.sanitized_text
 
 
 def test_no_private_fields_leaked_in_public_endpoints(client, db_session, monkeypatch):
@@ -304,44 +313,35 @@ def test_no_private_fields_leaked_in_public_endpoints(client, db_session, monkey
     monkeypatch.setattr(settings, "use_local_ai", True)
     auth_headers = _build_auth_headers(db_session)
 
-    with patch.object(local_ai_gateway, "health_check", return_value=True), \
-         patch.object(local_ai_gateway, "rewrite_public_post", return_value="Clean rewritten description"), \
-         patch.object(local_ai_gateway, "detect_soft_pii", return_value={"contains_pii": False}):
+    payload = {
+        "post_type": "lost",
+        "category": "phone",
+        "description": "Lost iPhone",
+        "private_identifying_info": "SDT 0938123432 - Secret note: gold case",
+        "location_text": "Room 101",
+    }
+    create_res = client.post("/api/v1/posts/drafts", json=payload, headers=auth_headers)
+    assert create_res.status_code == 201
+    draft = create_res.json()
+    draft_id = draft["id"]
 
-        # 1. Create a draft with private fields
-        payload = {
-            "post_type": "lost",
-            "category": "phone",
-            "description": "Lost iPhone",
-            "private_identifying_info": "SĐT 0938123432 - Secret note: gold case",
-            "location_text": "Room 101",
-        }
-        create_res = client.post("/api/v1/posts/drafts", json=payload, headers=auth_headers)
-        assert create_res.status_code == 201
-        draft = create_res.json()
-        draft_id = draft["id"]
+    preview_res = client.post(f"/api/v1/posts/drafts/{draft_id}/preview", headers=auth_headers)
+    assert preview_res.status_code == 200
+    preview = preview_res.json()
+    preview_token = preview["preview_token"]
 
-        # 2. Preview the draft
-        preview_res = client.post(f"/api/v1/posts/drafts/{draft_id}/preview", headers=auth_headers)
-        assert preview_res.status_code == 200
-        preview = preview_res.json()
-        preview_token = preview["preview_token"]
+    pub_res = client.post(
+        f"/api/v1/posts/drafts/{draft_id}/publish",
+        json={"confirm": True, "preview_token": preview_token},
+        headers=auth_headers,
+    )
+    assert pub_res.status_code == 200
 
-        # 3. Publish the draft
-        publish_payload = {
-            "confirm": True,
-            "preview_token": preview_token
-        }
-        pub_res = client.post(f"/api/v1/posts/drafts/{draft_id}/publish", json=publish_payload, headers=auth_headers)
-        assert pub_res.status_code == 200
+    public_res = client.get(f"/api/v1/posts/{draft_id}")
+    assert public_res.status_code == 200
+    public_post = public_res.json()
 
-        # 4. Access the public post endpoint
-        public_res = client.get(f"/api/v1/posts/{draft_id}")
-        assert public_res.status_code == 200
-        public_post = public_res.json()
-
-        # Verify private fields are not present
-        assert "description_private" not in public_post
-        assert "raw_form_json_private" not in public_post
-        assert "gold case" not in (public_post.get("description_public") or "")
-        assert "0938123432" not in (public_post.get("description_public") or "")
+    assert "description_private" not in public_post
+    assert "raw_form_json_private" not in public_post
+    assert "gold case" not in (public_post.get("description_public") or "")
+    assert "0938123432" not in (public_post.get("description_public") or "")

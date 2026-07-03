@@ -154,3 +154,13 @@ def test_thinking_content_is_never_returned():
     }
     assert set(result.keys()) == {"ok", "category", "reason"}
     assert "secret trace" not in str(result)
+
+
+def test_markdown_json_fence_is_removed():
+    result = parse_category_output('```json\n{"category":"other"}\n```')
+
+    assert result == {
+        "ok": True,
+        "category": "other",
+        "reason": "ok",
+    }

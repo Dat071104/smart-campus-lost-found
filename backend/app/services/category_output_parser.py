@@ -11,6 +11,7 @@ from app.services.sanitizer import contains_raw_pii
 
 ALLOWED_CATEGORIES: Final[frozenset[str]] = frozenset(enum_values(PostCategory))
 _THINK_BLOCK_PATTERN = re.compile(r"<think>.*?</think>", flags=re.DOTALL)
+_MARKDOWN_JSON_FENCE_PATTERN = re.compile(r"^```(?:json)?\s*|\s*```$", flags=re.IGNORECASE)
 
 
 class CategoryParseResult(TypedDict):
@@ -19,7 +20,41 @@ class CategoryParseResult(TypedDict):
     reason: str
 
 
+class JSONParseResult(TypedDict):
+    ok: bool
+    payload: dict[str, object] | None
+    reason: str
+
+
 UnsafeTextScanner = Callable[[str], bool]
+
+
+def parse_json_object_output(raw_output: str | None) -> JSONParseResult:
+    """Parse untrusted model output into exactly one JSON object."""
+    if raw_output is None or not raw_output.strip():
+        return _json_result(ok=False, payload=None, reason="empty_output")
+
+    normalized = _strip_known_wrappers(raw_output).strip()
+    if not normalized:
+        return _json_result(ok=False, payload=None, reason="no_json_object")
+    if not normalized.startswith("{"):
+        return _json_result(ok=False, payload=None, reason="no_json_object")
+
+    try:
+        payload, end_index = json.JSONDecoder().raw_decode(normalized)
+    except json.JSONDecodeError:
+        return _json_result(ok=False, payload=None, reason="invalid_json")
+
+    if not isinstance(payload, dict):
+        return _json_result(ok=False, payload=None, reason="invalid_json")
+
+    trailing = normalized[end_index:].lstrip()
+    if trailing:
+        if trailing.startswith("{"):
+            return _json_result(ok=False, payload=None, reason="multiple_json_objects")
+        return _json_result(ok=False, payload=None, reason="invalid_json")
+
+    return _json_result(ok=True, payload=payload, reason="ok")
 
 
 def parse_category_output(
@@ -35,27 +70,11 @@ def parse_category_output(
     if safety_reason is not None:
         return _result(ok=False, category=None, reason=safety_reason)
 
-    normalized = _strip_known_wrappers(raw_output).strip()
-    if not normalized:
-        return _result(ok=False, category=None, reason="no_json_object")
-    if not normalized.startswith("{"):
-        return _result(ok=False, category=None, reason="no_json_object")
+    parsed = parse_json_object_output(raw_output)
+    if not parsed["ok"] or parsed["payload"] is None:
+        return _result(ok=False, category=None, reason=parsed["reason"])
 
-    try:
-        payload, end_index = json.JSONDecoder().raw_decode(normalized)
-    except json.JSONDecodeError:
-        return _result(ok=False, category=None, reason="invalid_json")
-
-    if not isinstance(payload, dict):
-        return _result(ok=False, category=None, reason="invalid_json")
-
-    trailing = normalized[end_index:].lstrip()
-    if trailing:
-        if trailing.startswith("{"):
-            return _result(ok=False, category=None, reason="multiple_json_objects")
-        return _result(ok=False, category=None, reason="invalid_json")
-
-    return _validate_payload(payload)
+    return _validate_payload(parsed["payload"])
 
 
 def _scan_raw_output(
@@ -76,7 +95,8 @@ def _scan_raw_output(
 
 def _strip_known_wrappers(raw_output: str) -> str:
     without_think = _THINK_BLOCK_PATTERN.sub("", raw_output)
-    return without_think.replace("<tool_call>", "").replace("</tool_call>", "")
+    without_tool_tags = without_think.replace("<tool_call>", "").replace("</tool_call>", "")
+    return _MARKDOWN_JSON_FENCE_PATTERN.sub("", without_tool_tags)
 
 
 def _validate_payload(payload: dict[object, object]) -> CategoryParseResult:
@@ -97,5 +117,13 @@ def _result(*, ok: bool, category: str | None, reason: str) -> CategoryParseResu
     return {
         "ok": ok,
         "category": category,
+        "reason": reason,
+    }
+
+
+def _json_result(*, ok: bool, payload: dict[str, object] | None, reason: str) -> JSONParseResult:
+    return {
+        "ok": ok,
+        "payload": payload,
         "reason": reason,
     }

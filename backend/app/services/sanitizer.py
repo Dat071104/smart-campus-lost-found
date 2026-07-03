@@ -214,8 +214,11 @@ def build_public_preview(
 
     cat_lbl = cat_map.get(category, category.replace("_", " ").title())
 
+    # Strip owner-only metadata before any public preview generation.
+    public_description = _strip_private_info_section(description_private)
+
     # Sanitize description
-    sanitized_desc = sanitize_text(description_private)
+    sanitized_desc = sanitize_text(public_description)
 
     # Sanitize location
     sanitized_loc = sanitize_text(location_text)
@@ -233,3 +236,15 @@ def build_public_preview(
         title = f"[{type_lbl}] {cat_lbl}"
 
     return title, sanitized_desc, sanitized_loc
+
+
+def _strip_private_info_section(description_private: str | None) -> str | None:
+    if not description_private:
+        return description_private
+
+    private_info_marker = "\n\n[PRIVATE INFO] "
+    if description_private.startswith("[PRIVATE INFO] "):
+        return None
+    if private_info_marker in description_private:
+        return description_private.split(private_info_marker, 1)[0]
+    return description_private
