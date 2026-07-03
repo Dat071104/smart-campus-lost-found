@@ -2,10 +2,10 @@
   "shell": {
     "badge": "Auth Phase 02",
     "title": "Campus Lost & Found",
-    "subtitle": "Nen tang auth, role, va locale tren shell co san"
+    "subtitle": "Nền tảng auth, role, và locale trên shell có sẵn"
   },
   "language": {
-    "label": "Ngon ngu",
+    "label": "Ngôn ngữ",
     "vi": "VI",
     "en": "EN"
   },
@@ -20,46 +20,46 @@
   },
   "auth": {
     "form": {
-      "emailLabel": "Email truong",
+      "emailLabel": "Email trường",
       "emailPlaceholder": "student@example.edu",
-      "passwordLabel": "Mat khau",
-      "passwordPlaceholder": "Toi thieu 8 ky tu",
-      "localeLabel": "Ngon ngu uu tien",
+      "passwordLabel": "Mật khẩu",
+      "passwordPlaceholder": "Tối thiểu 8 ký tự",
+      "localeLabel": "Ngôn ngữ ưu tiên",
       "validation": {
-        "emailRequired": "Can nhap email",
-        "emailInvalid": "Email khong hop le",
-        "passwordRequired": "Can nhap mat khau",
-        "passwordMin": "Mat khau phai co it nhat 8 ky tu"
+        "emailRequired": "Cần nhập email",
+        "emailInvalid": "Email không hợp lệ",
+        "passwordRequired": "Cần nhập mật khẩu",
+        "passwordMin": "Mật khẩu phải có ít nhất 8 ký tự"
       }
     },
     "login": {
-      "title": "Dang nhap",
-      "description": "Dung email va mat khau de khoi phuc phien dang nhap va locale.",
-      "submit": "Dang nhap",
-      "switchPrompt": "Chua co tai khoan?",
-      "switchLink": "Dang ky"
+      "title": "Đăng nhập",
+      "description": "Dùng email và mật khẩu để khôi phục phiên đăng nhập và locale.",
+      "submit": "Đăng nhập",
+      "switchPrompt": "Chưa có tài khoản?",
+      "switchLink": "Đăng ký"
     },
     "register": {
-      "title": "Dang ky",
-      "description": "Tao tai khoan MVP toi gian voi role va locale mac dinh.",
-      "submit": "Dang ky",
-      "switchPrompt": "Da co tai khoan?",
-      "switchLink": "Dang nhap"
+      "title": "Đăng ký",
+      "description": "Tạo tài khoản MVP tối giản với role và locale mặc định.",
+      "submit": "Đăng ký",
+      "switchPrompt": "Đã có tài khoản?",
+      "switchLink": "Đăng nhập"
     },
     "errors": {
-      "authentication_required": "Can dang nhap de tiep tuc.",
-      "invalid_credentials": "Email hoac mat khau khong dung.",
-      "email_already_exists": "Email nay da duoc su dung.",
-      "invalid_token": "Phien dang nhap khong con hop le.",
-      "forbidden": "Ban khong co quyen vao khu vuc nay.",
-      "request_failed": "Khong the hoan tat yeu cau."
+      "authentication_required": "Cần đăng nhập để tiếp tục.",
+      "invalid_credentials": "Email hoặc mật khẩu không đúng.",
+      "email_already_exists": "Email này đã được sử dụng.",
+      "invalid_token": "Phiên đăng nhập không còn hợp lệ.",
+      "forbidden": "Bạn không có quyền vào khu vực này.",
+      "request_failed": "Không thể hoàn tất yêu cầu."
     }
   },
   "health": {
-    "title": "Trang thai backend",
-    "loading": "Dang kiem tra suc khoe API",
-    "online": "Da ket noi toi {{service}}",
-    "offline": "Backend chua san sang ket noi"
+    "title": "Trạng thái backend",
+    "loading": "Đang kiểm tra sức khỏe API",
+    "online": "Đã kết nối tới {{service}}",
+    "offline": "Backend chưa sẵn sàng kết nối"
   },
   "feed": {
     "title": "Bảng tin công khai",
@@ -81,79 +81,90 @@
   },
 
   "createPost": {
-    "title": "Tao bai dang nhap",
-    "description": "Bai dang se duoc luu o trang thai nhap. No se khong xuat hien cong khai.",
+    "title": "Tạo bài đăng nháp",
+    "description": "Bài đăng sẽ được lưu ở trạng thái nháp. Nó sẽ không xuất hiện công khai.",
     "step1": {
-      "label": "Buoc 1: Loai bai dang",
-      "postType": "Loai bai dang",
-      "lost": "Do that lac",
-      "found": "Do nhat duoc",
-      "category": "Danh muc",
+      "label": "Bước 1: Loại bài đăng",
+      "postType": "Loại bài đăng",
+      "lost": "Đồ thất lạc",
+      "found": "Đồ nhặt được",
+      "category": "Danh mục",
       "categories": {
-        "student_card": "The sinh vien",
-        "wallet": "Vi",
-        "phone": "Dien thoai",
-        "key": "Chia khoa",
-        "electronics": "Thiet bi dien tu",
-        "vehicle_related": "Phuong tien",
-        "other": "Khac"
+        "student_card": "Thẻ sinh viên",
+        "wallet": "Ví",
+        "phone": "Điện thoại",
+        "key": "Chìa khóa",
+        "electronics": "Thiết bị điện tử",
+        "vehicle_related": "Phương tiện",
+        "other": "Khác"
       }
     },
     "step2": {
-      "label": "Buoc 2: Mo ta",
-      "description": "Mo ta do vat",
-      "descriptionPlaceholder": "Mo ta do vat cua ban...",
-      "location": "Vi tri",
-      "locationPlaceholder": "Vi du: Thu vien tang 1",
-      "eventTimeStart": "Thoi gian bat dau",
-      "eventTimeEnd": "Thoi gian ket thuc",
-      "image": "Anh tuy chon",
-      "imageHelp": "Ban co the dinh kem anh cong khai ngay bay gio hoac de sau. Bo trong van dang bai duoc."
+      "label": "Bước 2: Mô tả",
+      "description": "Mô tả đồ vật",
+      "descriptionPlaceholder": "Mô tả đồ vật của bạn...",
+      "location": "Vị trí",
+      "locationPlaceholder": "Ví dụ: Thư viện tầng 1",
+      "eventTimeStart": "Thời gian bắt đầu",
+      "eventTimeEnd": "Thời gian kết thúc",
+      "image": "Ảnh tùy chọn",
+      "imageHelp": "Bạn có thể đính kèm ảnh công khai ngay bây giờ hoặc để sau. Bỏ trống vẫn đăng bài được.",
+      "redaction": {
+        "drawHelp": "Vẽ hình chữ nhật màu đen lên những vùng nhạy cảm (mặt, tên, MSSV) để che chúng.",
+        "rectCount": "Đã vẽ {{count}} hình chữ nhật",
+        "apply": "Áp dụng che",
+        "applied": "Đã che ảnh — sẵn sàng để tải lên.",
+        "useImage": "Dùng ảnh này",
+        "removeImage": "Xóa ảnh",
+        "changeImage": "Chọn ảnh khác"
+      }
     },
     "step3": {
-      "label": "Buoc 3: Xac nhan & gui",
-      "privateInfo": "Thong tin rieng tu",
-      "privateInfoPlaceholder": "Thong tin lien he, MSSV, ho ten...",
-      "privateInfoHelp": "Thong tin nay chi ban thay duoc. Se duoc an di truoc khi dang cong khai.",
-      "reviewTitle": "Xem lai truoc khi gui",
-      "reviewPostType": "Loai bai dang",
-      "reviewCategory": "Danh muc",
-      "reviewDescription": "Mo ta",
-      "reviewLocation": "Vi tri",
-      "reviewTimeStart": "Bat dau",
-      "reviewTimeEnd": "Ket thuc",
-      "reviewPrivate": "Thong tin rieng tu",
-      "reviewImage": "Anh"
+      "label": "Bước 3: Xác nhận & gửi",
+      "privateInfo": "Thông tin riêng tư",
+      "privateInfoPlaceholder": "Thông tin liên hệ, MSSV, họ tên...",
+      "privateInfoHelp": "Thông tin này chỉ bạn thấy được. Sẽ được ẩn đi trước khi đăng công khai.",
+      "reviewTitle": "Xem lại trước khi gửi",
+      "reviewPostType": "Loại bài đăng",
+      "reviewCategory": "Danh mục",
+      "reviewDescription": "Mô tả",
+      "reviewLocation": "Vị trí",
+      "reviewTimeStart": "Bắt đầu",
+      "reviewTimeEnd": "Kết thúc",
+      "reviewPrivate": "Thông tin riêng tư",
+      "reviewImage": "Ảnh",
+      "reviewYes": "Có",
+      "reviewNo": "—"
     },
-    "submit": "Luu ban nhap",
-    "next": "Tiep",
-    "back": "Quay lai",
+    "submit": "Lưu bản nháp",
+    "next": "Tiếp",
+    "back": "Quay lại",
     "success": {
-      "title": "Da luu ban nhap!",
-      "message": "Bai dang nhap cua ban da duoc luu. No khong hien thi cong khai. Ban co the tiep tuc xu ly o giai doan sau."
+      "title": "Đã lưu bản nháp!",
+      "message": "Bài đăng nháp của bạn đã được lưu. Nó không hiển thị công khai. Bạn có thể tiếp tục xử lý ở giai đoạn sau."
     },
     "preview": {
-      "title": "Xem truoc tin dang cong khai",
-      "help": "Day la thong tin se duoc hien thi cong khai. Cac thong tin nhay cam da duoc tu dong an di de bao ve quyen rieng tu.",
-      "publicTitle": "Tieu de cong khai",
-      "publicDescription": "Mo ta cong khai",
-      "confirmCheckbox": "Toi xac nhan da kiem tra ky noi dung va dong y cong khai tin nay.",
-      "publishButton": "Dong y dang tin",
-      "saveDraftButton": "Chi luu ban nhap"
+      "title": "Xem trước tin đăng công khai",
+      "help": "Đây là thông tin sẽ được hiển thị công khai. Các thông tin nhạy cảm đã được tự động ẩn đi để bảo vệ quyền riêng tư.",
+      "publicTitle": "Tiêu đề công khai",
+      "publicDescription": "Mô tả công khai",
+      "confirmCheckbox": "Tôi xác nhận đã kiểm tra kỹ nội dung và đồng ý công khai tin này.",
+      "publishButton": "Đồng ý đăng tin",
+      "saveDraftButton": "Chỉ lưu bản nháp"
     },
     "publishSuccess": {
-      "title": "Dang tin thanh cong!",
-      "message": "Bai dang cua ban da duoc duyet va hoat dong cong khai tren he thong."
+      "title": "Đăng tin thành công!",
+      "message": "Bài đăng của bạn đã được duyệt và hoạt động công khai trên hệ thống."
     },
     "authRequired": {
-      "title": "Can dang nhap",
-      "message": "Vui long dang nhap de tao bai dang.",
-      "login": "Dang nhap"
+      "title": "Cần đăng nhập",
+      "message": "Vui lòng đăng nhập để tạo bài đăng.",
+      "login": "Đăng nhập"
     },
     "validation": {
-      "postTypeRequired": "Vui long chon loai bai dang.",
-      "categoryRequired": "Vui long chon danh muc.",
-      "timeEndBeforeStart": "Thoi gian ket thuc khong duoc truoc thoi gian bat dau."
+      "postTypeRequired": "Vui lòng chọn loại bài đăng.",
+      "categoryRequired": "Vui lòng chọn danh mục.",
+      "timeEndBeforeStart": "Thời gian kết thúc không được trước thời gian bắt đầu."
     }
   },
   "myPosts": {
@@ -250,44 +261,44 @@
     }
   },
   "profile": {
-    "title": "Tai khoan",
-    "description": "Xem trang thai phien dang nhap, role, va locale hien tai.",
-    "guest": "Ban dang xem shell ma chua co phien dang nhap.",
-    "logout": "Dang xuat",
+    "title": "Tài khoản",
+    "description": "Xem trạng thái phiên đăng nhập, role, và locale hiện tại.",
+    "guest": "Bạn đang xem shell mà chưa có phiên đăng nhập.",
+    "logout": "Đăng xuất",
     "account": {
       "email": "Email",
-      "role": "Vai tro",
-      "locale": "Ngon ngu"
+      "role": "Vai trò",
+      "locale": "Ngôn ngữ"
     },
     "roles": {
-      "user": "Nguoi dung",
+      "user": "Người dùng",
       "admin": "Admin"
     }
   },
   "admin": {
-    "title": "Kiem duyet admin",
-    "description": "Xem hang doi bao cao, an bai vi pham, khoi phuc bai da duoc xem xet, va bac bo bao cao khong hop le.",
-    "loading": "Dang kiem tra quyen admin.",
-    "ready": "Da xac nhan truy cap backend cho admin.",
-    "locked": "Phien hien tai khong co truy cap backend admin.",
-    "loadingQueue": "Dang tai hang doi kiem duyet.",
-    "openTitle": "Bao cao dang mo",
-    "actionedTitle": "Bai da an cho cho khoi phuc",
-    "emptyOpen": "Khong co bao cao dang mo.",
-    "emptyActioned": "Khong co bai dang an nao dang cho khoi phuc.",
-    "reason": "Ly do",
-    "reporter": "Nguoi bao cao",
-    "reportStatus": "Trang thai bao cao",
-    "reportedAt": "Thoi gian bao cao",
-    "hide": "An bai dang",
-    "restore": "Khoi phuc bai dang",
-    "dismiss": "Bac bo bao cao",
-    "hideSuccess": "Da an bai dang thanh cong.",
-    "restoreSuccess": "Da khoi phuc bai dang thanh cong.",
-    "dismissSuccess": "Da bac bo bao cao thanh cong."
+    "title": "Kiểm duyệt admin",
+    "description": "Xem hàng đợi báo cáo, ẩn bài vi phạm, khôi phục bài đã được xem xét, và bác bỏ báo cáo không hợp lệ.",
+    "loading": "Đang kiểm tra quyền admin.",
+    "ready": "Đã xác nhận truy cập backend cho admin.",
+    "locked": "Phiên hiện tại không có truy cập backend admin.",
+    "loadingQueue": "Đang tải hàng đợi kiểm duyệt.",
+    "openTitle": "Báo cáo đang mở",
+    "actionedTitle": "Bài đã ẩn chờ khôi phục",
+    "emptyOpen": "Không có báo cáo đang mở.",
+    "emptyActioned": "Không có bài đăng ẩn nào đang chờ khôi phục.",
+    "reason": "Lý do",
+    "reporter": "Người báo cáo",
+    "reportStatus": "Trạng thái báo cáo",
+    "reportedAt": "Thời gian báo cáo",
+    "hide": "Ẩn bài đăng",
+    "restore": "Khôi phục bài đăng",
+    "dismiss": "Bác bỏ báo cáo",
+    "hideSuccess": "Đã ẩn bài đăng thành công.",
+    "restoreSuccess": "Đã khôi phục bài đăng thành công.",
+    "dismissSuccess": "Đã bác bỏ báo cáo thành công."
   },
   "common": {
-    "cardLabel": "Nen tang"
+    "cardLabel": "Nền tảng"
   },
   "matching": {
     "title": "Ứng viên trùng khớp",

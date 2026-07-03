@@ -11,6 +11,7 @@ import {
   generatePreview,
   uploadPostImage,
 } from "../api/posts-api";
+import { ImageRedactionEditor } from "./image-redaction-editor";
 import type {
   DraftCreateRequest,
   DraftPreviewResponse,
@@ -103,9 +104,13 @@ export function CreateDraftForm() {
     return t("images.uploadError");
   };
 
-  const handleImageChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+  const handleRedactedFile = (file: File) => {
     setServerError(null);
-    setSelectedImage(event.target.files?.[0] ?? null);
+    setSelectedImage(file);
+  };
+
+  const handleRemoveImage = () => {
+    setSelectedImage(null);
   };
 
   if (!token) {
@@ -372,17 +377,11 @@ export function CreateDraftForm() {
               <p className="text-xs text-red-600">{t("createPost.validation.timeEndBeforeStart")}</p>
             )}
 
-            <div>
-              <label className="mb-1.5 block text-sm font-medium">{t("createPost.step2.image")}</label>
-              <input
-                type="file"
-                accept="image/*"
-                onChange={handleImageChange}
-                className="block w-full rounded-xl border border-line bg-white p-3 text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-accentSoft file:px-3 file:py-2 file:text-xs file:font-semibold file:text-ink"
-              />
-              <p className="mt-1 text-xs text-ink/50">{t("createPost.step2.imageHelp")}</p>
-              {selectedImage && <p className="mt-2 text-xs text-ink/70">{selectedImage.name}</p>}
-            </div>
+            <ImageRedactionEditor
+              onRedactedFile={handleRedactedFile}
+              onCancel={handleRemoveImage}
+              initialImage={selectedImage}
+            />
           </fieldset>
         )}
 
@@ -422,10 +421,10 @@ export function CreateDraftForm() {
                 <span>{formValues.event_time_end || "-"}</span>
 
                 <span className="text-ink/50">{t("createPost.step3.reviewPrivate")}</span>
-                <span>{formValues.private_identifying_info ? "Yes" : "-"}</span>
+                <span>{formValues.private_identifying_info ? t("createPost.step3.reviewYes") : t("createPost.step3.reviewNo")}</span>
 
                 <span className="text-ink/50">{t("createPost.step3.reviewImage")}</span>
-                <span>{selectedImage?.name || "-"}</span>
+                <span>{selectedImage ? t("createPost.step3.reviewYes") : t("createPost.step3.reviewNo")}</span>
               </div>
             </div>
 

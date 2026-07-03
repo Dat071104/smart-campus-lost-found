@@ -108,7 +108,16 @@
       "eventTimeStart": "Event start time",
       "eventTimeEnd": "Event end time",
       "image": "Optional image",
-      "imageHelp": "A public image can be attached now or later. Leaving this empty still works."
+      "imageHelp": "A public image can be attached now or later. Leaving this empty still works.",
+      "redaction": {
+        "drawHelp": "Draw black rectangles over sensitive areas (faces, names, IDs) to hide them.",
+        "rectCount": "{{count}} rectangle(s) drawn",
+        "apply": "Apply redaction",
+        "applied": "Redaction applied — image is ready for upload.",
+        "useImage": "Use this image",
+        "removeImage": "Remove image",
+        "changeImage": "Choose a different image"
+      }
     },
     "step3": {
       "label": "Step 3: Review & submit",
@@ -123,7 +132,9 @@
       "reviewTimeStart": "Start time",
       "reviewTimeEnd": "End time",
       "reviewPrivate": "Private info",
-      "reviewImage": "Image"
+      "reviewImage": "Image",
+      "reviewYes": "Yes",
+      "reviewNo": "—"
     },
     "submit": "Save draft",
     "next": "Next",
