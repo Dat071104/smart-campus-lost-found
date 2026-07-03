@@ -5,8 +5,18 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 
 import { useAuth } from "../../auth/auth-context";
-import { createDraft, generatePreview, confirmPublish } from "../api/posts-api";
-import type { PostType, PostCategory, DraftCreateRequest, DraftPreviewResponse } from "../api/posts-api";
+import {
+  confirmPublish,
+  createDraft,
+  generatePreview,
+  uploadPostImage,
+} from "../api/posts-api";
+import type {
+  DraftCreateRequest,
+  DraftPreviewResponse,
+  PostCategory,
+  PostType,
+} from "../api/posts-api";
 import { getAuthMessageKey } from "../../auth/auth-context";
 
 const postTypes: PostType[] = ["lost", "found"];
@@ -56,12 +66,13 @@ export function CreateDraftForm() {
   const { token } = useAuth();
   const [step, setStep] = useState(1);
   const [serverError, setServerError] = useState<string | null>(null);
-  const [submittedDraft, setSubmittedDraft] = useState<boolean>(false);
+  const [submittedDraft, setSubmittedDraft] = useState(false);
   const [previewData, setPreviewData] = useState<DraftPreviewResponse | null>(null);
   const [previewToken, setPreviewToken] = useState<string | null>(null);
-  const [isConfirmed, setIsConfirmed] = useState<boolean>(false);
-  const [isPublishing, setIsPublishing] = useState<boolean>(false);
-  const [publishedPost, setPublishedPost] = useState<boolean>(false);
+  const [isConfirmed, setIsConfirmed] = useState(false);
+  const [isPublishing, setIsPublishing] = useState(false);
+  const [publishedPost, setPublishedPost] = useState(false);
+  const [selectedImage, setSelectedImage] = useState<File | null>(null);
 
   const {
     register,
@@ -69,7 +80,6 @@ export function CreateDraftForm() {
     watch,
     trigger,
     formState: { errors, isSubmitting },
-    getValues,
   } = useForm<DraftFormValues>({
     resolver: zodResolver(draftSchema),
     defaultValues: {
@@ -85,11 +95,24 @@ export function CreateDraftForm() {
 
   const formValues = watch();
 
+  const getImageUploadErrorMessage = (error: unknown) => {
+    const code = (error as { error_code?: string } | null)?.error_code;
+    if (code === "unsupported_image_type") return t("images.invalidType");
+    if (code === "image_too_large") return t("images.tooLarge");
+    if (code === "authentication_required") return t("auth.errors.authentication_required");
+    return t("images.uploadError");
+  };
+
+  const handleImageChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    setServerError(null);
+    setSelectedImage(event.target.files?.[0] ?? null);
+  };
+
   if (!token) {
     return (
       <div className="rounded-2xl border border-line bg-panel p-6 text-center">
-        <h2 className="text-lg font-semibold mb-2">{t("createPost.authRequired.title")}</h2>
-        <p className="text-sm text-ink/70 mb-4">{t("createPost.authRequired.message")}</p>
+        <h2 className="mb-2 text-lg font-semibold">{t("createPost.authRequired.title")}</h2>
+        <p className="mb-4 text-sm text-ink/70">{t("createPost.authRequired.message")}</p>
         <a
           href="/login"
           className="inline-block rounded-full bg-accent px-5 py-2 text-sm font-medium text-white"
@@ -105,7 +128,7 @@ export function CreateDraftForm() {
     setIsPublishing(true);
     setServerError(null);
     try {
-      await confirmPublish(previewData.id, previewToken, token!);
+      await confirmPublish(previewData.id, previewToken, token);
       setPublishedPost(true);
     } catch (error) {
       setServerError(getAuthMessageKey(error, "errors.request_failed"));
@@ -120,10 +143,8 @@ export function CreateDraftForm() {
 
   if (publishedPost) {
     return (
-      <div className="rounded-2xl border border-line bg-panel p-6 text-center space-y-4">
-        <h2 className="text-xl font-bold text-green-700">
-          {t("createPost.publishSuccess.title")}
-        </h2>
+      <div className="space-y-4 rounded-2xl border border-line bg-panel p-6 text-center">
+        <h2 className="text-xl font-bold text-green-700">{t("createPost.publishSuccess.title")}</h2>
         <p className="text-sm text-ink/70">{t("createPost.publishSuccess.message")}</p>
       </div>
     );
@@ -132,9 +153,7 @@ export function CreateDraftForm() {
   if (submittedDraft) {
     return (
       <div className="rounded-2xl border border-line bg-panel p-6 text-center">
-        <h2 className="text-lg font-semibold mb-2 text-green-700">
-          {t("createPost.success.title")}
-        </h2>
+        <h2 className="mb-2 text-lg font-semibold text-green-700">{t("createPost.success.title")}</h2>
         <p className="text-sm text-ink/70">{t("createPost.success.message")}</p>
       </div>
     );
@@ -142,48 +161,44 @@ export function CreateDraftForm() {
 
   if (previewData) {
     return (
-      <div className="rounded-2xl border border-line bg-panel p-6 space-y-6">
+      <div className="space-y-6 rounded-2xl border border-line bg-panel p-6">
         <div className="space-y-2 text-left">
-          <h2 className="text-lg font-semibold text-accent">
-            {t("createPost.preview.title")}
-          </h2>
-          <p className="text-sm text-ink/70 bg-accentSoft p-3.5 rounded-xl border border-accent/25">
+          <h2 className="text-lg font-semibold text-accent">{t("createPost.preview.title")}</h2>
+          <p className="rounded-xl border border-accent/25 bg-accentSoft p-3.5 text-sm text-ink/70">
             {t("createPost.preview.help")}
           </p>
         </div>
 
         <div className="space-y-4 rounded-xl border border-line bg-white p-4 text-left">
           <div>
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-ink/50 mb-1">
+            <h3 className="mb-1 text-xs font-semibold uppercase tracking-wider text-ink/50">
               {t("createPost.preview.publicTitle")}
             </h3>
-            <p className="text-sm font-semibold text-ink bg-slate-50 p-2.5 rounded-lg border border-slate-100">
+            <p className="rounded-lg border border-slate-100 bg-slate-50 p-2.5 text-sm font-semibold text-ink">
               {previewData.title_public}
             </p>
           </div>
 
           <div>
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-ink/50 mb-1">
+            <h3 className="mb-1 text-xs font-semibold uppercase tracking-wider text-ink/50">
               {t("createPost.preview.publicDescription")}
             </h3>
-            <p className="text-sm text-ink bg-slate-50 p-2.5 rounded-lg border border-slate-100 whitespace-pre-wrap min-h-[80px]">
-              {previewData.description_public || "—"}
+            <p className="min-h-[80px] whitespace-pre-wrap rounded-lg border border-slate-100 bg-slate-50 p-2.5 text-sm text-ink">
+              {previewData.description_public || "-"}
             </p>
           </div>
         </div>
 
-        {serverError && (
-          <p className="text-sm text-red-600 font-medium text-left">{serverError}</p>
-        )}
+        {serverError && <p className="text-left text-sm font-medium text-red-600">{serverError}</p>}
 
-        <label className="flex items-start gap-3 cursor-pointer group text-left">
+        <label className="group flex cursor-pointer items-start gap-3 text-left">
           <input
             type="checkbox"
             checked={isConfirmed}
-            onChange={(e) => setIsConfirmed(e.target.checked)}
+            onChange={(event) => setIsConfirmed(event.target.checked)}
             className="mt-1 h-4 w-4 rounded border-line text-accent focus:ring-accent"
           />
-          <span className="text-sm text-ink/80 group-hover:text-ink transition-colors font-medium">
+          <span className="text-sm font-medium text-ink/80 transition-colors group-hover:text-ink">
             {t("createPost.preview.confirmCheckbox")}
           </span>
         </label>
@@ -192,7 +207,7 @@ export function CreateDraftForm() {
           <button
             type="button"
             onClick={handleKeepDraft}
-            className="flex-1 rounded-full border border-line bg-white py-2.5 text-sm font-medium text-ink hover:bg-slate-50 transition-colors"
+            className="flex-1 rounded-full border border-line bg-white py-2.5 text-sm font-medium text-ink transition-colors hover:bg-slate-50"
           >
             {t("createPost.preview.saveDraftButton")}
           </button>
@@ -200,7 +215,7 @@ export function CreateDraftForm() {
             type="button"
             onClick={handlePublish}
             disabled={!isConfirmed || isPublishing}
-            className="flex-1 rounded-full bg-accent py-2.5 text-sm font-medium text-white hover:bg-accent/90 disabled:opacity-50 transition-all shadow-sm"
+            className="flex-1 rounded-full bg-accent py-2.5 text-sm font-medium text-white shadow-sm transition-all hover:bg-accent/90 disabled:opacity-50"
           >
             {isPublishing ? "..." : t("createPost.preview.publishButton")}
           </button>
@@ -214,7 +229,10 @@ export function CreateDraftForm() {
       const valid = await trigger(["post_type", "category"]);
       if (!valid) return;
       setStep(2);
-    } else if (step === 2) {
+      return;
+    }
+
+    if (step === 2) {
       setStep(3);
     }
   };
@@ -237,114 +255,93 @@ export function CreateDraftForm() {
     };
 
     try {
-      const draft = await createDraft(payload, token!);
-      const preview = await generatePreview(draft.id, token!);
+      const draft = await createDraft(payload, token);
+      if (selectedImage) {
+        await uploadPostImage(draft.id, selectedImage, "public", token);
+      }
+      const preview = await generatePreview(draft.id, token);
       setPreviewData(preview);
       setPreviewToken(preview.preview_token);
     } catch (error) {
+      const code = (error as { error_code?: string } | null)?.error_code;
+      if (code === "unsupported_image_type" || code === "image_too_large") {
+        setServerError(getImageUploadErrorMessage(error));
+        return;
+      }
       setServerError(getAuthMessageKey(error, "errors.request_failed"));
     }
   };
 
   return (
     <div className="space-y-4">
-      {/* Step indicator */}
       <div className="flex items-center gap-2">
-        {[1, 2, 3].map((s) => (
+        {[1, 2, 3].map((currentStep) => (
           <div
-            key={s}
-            className={`flex-1 h-1.5 rounded-full ${
-              s <= step ? "bg-accent" : "bg-line"
-            }`}
+            key={currentStep}
+            className={`h-1.5 flex-1 rounded-full ${currentStep <= step ? "bg-accent" : "bg-line"}`}
           />
         ))}
       </div>
 
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-        {/* Step 1: post_type + category */}
         {step === 1 && (
-          <fieldset className="rounded-2xl border border-line bg-panel p-4 space-y-4">
-            <legend className="text-sm font-semibold text-accent">
-              {t("createPost.step1.label")}
-            </legend>
+          <fieldset className="space-y-4 rounded-2xl border border-line bg-panel p-4">
+            <legend className="text-sm font-semibold text-accent">{t("createPost.step1.label")}</legend>
 
             <div>
-              <label className="block text-sm font-medium mb-1.5">
-                {t("createPost.step1.postType")}
-              </label>
+              <label className="mb-1.5 block text-sm font-medium">{t("createPost.step1.postType")}</label>
               <div className="grid grid-cols-2 gap-2">
-                {postTypes.map((pt) => (
+                {postTypes.map((postType) => (
                   <label
-                    key={pt}
-                    className={`flex items-center justify-center rounded-xl border p-3 text-sm font-medium cursor-pointer transition-colors ${
-                      formValues.post_type === pt
-                    ? "border-accent bg-accentSoft text-ink font-semibold"
-                    : "border-line bg-white text-ink/70"
+                    key={postType}
+                    className={`flex cursor-pointer items-center justify-center rounded-xl border p-3 text-sm font-medium transition-colors ${
+                      formValues.post_type === postType
+                        ? "border-accent bg-accentSoft font-semibold text-ink"
+                        : "border-line bg-white text-ink/70"
                     }`}
                   >
-                    <input
-                      type="radio"
-                      value={pt}
-                      className="sr-only"
-                      {...register("post_type")}
-                    />
-                    {t(`createPost.step1.${pt}`)}
+                    <input type="radio" value={postType} className="sr-only" {...register("post_type")} />
+                    {t(`createPost.step1.${postType}`)}
                   </label>
                 ))}
               </div>
               {errors.post_type && (
-                <p className="text-xs text-red-600 mt-1">
-                  {t("createPost.validation.postTypeRequired")}
-                </p>
+                <p className="mt-1 text-xs text-red-600">{t("createPost.validation.postTypeRequired")}</p>
               )}
             </div>
 
             <div>
-              <label className="block text-sm font-medium mb-1.5">
-                {t("createPost.step1.category")}
-              </label>
-              <select
-                className="w-full rounded-xl border border-line bg-white p-3 text-sm"
-                {...register("category")}
-              >
+              <label className="mb-1.5 block text-sm font-medium">{t("createPost.step1.category")}</label>
+              <select className="w-full rounded-xl border border-line bg-white p-3 text-sm" {...register("category")}>
                 <option value="">--</option>
-                {categories.map((c) => (
-                  <option key={c} value={c}>
-                    {t(`createPost.step1.categories.${c}`)}
+                {categories.map((category) => (
+                  <option key={category} value={category}>
+                    {t(`createPost.step1.categories.${category}`)}
                   </option>
                 ))}
               </select>
               {errors.category && (
-                <p className="text-xs text-red-600 mt-1">
-                  {t("createPost.validation.categoryRequired")}
-                </p>
+                <p className="mt-1 text-xs text-red-600">{t("createPost.validation.categoryRequired")}</p>
               )}
             </div>
           </fieldset>
         )}
 
-        {/* Step 2: description, location, times */}
         {step === 2 && (
-          <fieldset className="rounded-2xl border border-line bg-panel p-4 space-y-4">
-            <legend className="text-sm font-semibold text-accent">
-              {t("createPost.step2.label")}
-            </legend>
+          <fieldset className="space-y-4 rounded-2xl border border-line bg-panel p-4">
+            <legend className="text-sm font-semibold text-accent">{t("createPost.step2.label")}</legend>
 
             <div>
-              <label className="block text-sm font-medium mb-1.5">
-                {t("createPost.step2.description")}
-              </label>
+              <label className="mb-1.5 block text-sm font-medium">{t("createPost.step2.description")}</label>
               <textarea
-                className="w-full rounded-xl border border-line bg-white p-3 text-sm min-h-[100px]"
+                className="min-h-[100px] w-full rounded-xl border border-line bg-white p-3 text-sm"
                 placeholder={t("createPost.step2.descriptionPlaceholder")}
                 {...register("description")}
               />
             </div>
 
             <div>
-              <label className="block text-sm font-medium mb-1.5">
-                {t("createPost.step2.location")}
-              </label>
+              <label className="mb-1.5 block text-sm font-medium">{t("createPost.step2.location")}</label>
               <input
                 type="text"
                 className="w-full rounded-xl border border-line bg-white p-3 text-sm"
@@ -355,9 +352,7 @@ export function CreateDraftForm() {
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-sm font-medium mb-1.5">
-                  {t("createPost.step2.eventTimeStart")}
-                </label>
+                <label className="mb-1.5 block text-sm font-medium">{t("createPost.step2.eventTimeStart")}</label>
                 <input
                   type="datetime-local"
                   className="w-full rounded-xl border border-line bg-white p-3 text-sm"
@@ -365,9 +360,7 @@ export function CreateDraftForm() {
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium mb-1.5">
-                  {t("createPost.step2.eventTimeEnd")}
-                </label>
+                <label className="mb-1.5 block text-sm font-medium">{t("createPost.step2.eventTimeEnd")}</label>
                 <input
                   type="datetime-local"
                   className="w-full rounded-xl border border-line bg-white p-3 text-sm"
@@ -376,68 +369,70 @@ export function CreateDraftForm() {
               </div>
             </div>
             {errors.event_time_end && (
-              <p className="text-xs text-red-600">
-                {t("createPost.validation.timeEndBeforeStart")}
-              </p>
+              <p className="text-xs text-red-600">{t("createPost.validation.timeEndBeforeStart")}</p>
             )}
+
+            <div>
+              <label className="mb-1.5 block text-sm font-medium">{t("createPost.step2.image")}</label>
+              <input
+                type="file"
+                accept="image/*"
+                onChange={handleImageChange}
+                className="block w-full rounded-xl border border-line bg-white p-3 text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-accentSoft file:px-3 file:py-2 file:text-xs file:font-semibold file:text-ink"
+              />
+              <p className="mt-1 text-xs text-ink/50">{t("createPost.step2.imageHelp")}</p>
+              {selectedImage && <p className="mt-2 text-xs text-ink/70">{selectedImage.name}</p>}
+            </div>
           </fieldset>
         )}
 
-        {/* Step 3: private info + review */}
         {step === 3 && (
-          <fieldset className="rounded-2xl border border-line bg-panel p-4 space-y-4">
-            <legend className="text-sm font-semibold text-accent">
-              {t("createPost.step3.label")}
-            </legend>
+          <fieldset className="space-y-4 rounded-2xl border border-line bg-panel p-4">
+            <legend className="text-sm font-semibold text-accent">{t("createPost.step3.label")}</legend>
 
             <div>
-              <label className="block text-sm font-medium mb-1.5">
-                {t("createPost.step3.privateInfo")}
-              </label>
+              <label className="mb-1.5 block text-sm font-medium">{t("createPost.step3.privateInfo")}</label>
               <textarea
-                className="w-full rounded-xl border border-line bg-white p-3 text-sm min-h-[80px]"
+                className="min-h-[80px] w-full rounded-xl border border-line bg-white p-3 text-sm"
                 placeholder={t("createPost.step3.privateInfoPlaceholder")}
                 {...register("private_identifying_info")}
               />
-              <p className="text-xs text-ink/50 mt-1">
-                {t("createPost.step3.privateInfoHelp")}
-              </p>
+              <p className="mt-1 text-xs text-ink/50">{t("createPost.step3.privateInfoHelp")}</p>
             </div>
 
-            {/* Review summary */}
-            <div className="rounded-xl bg-slate-50 p-3 space-y-2 text-sm">
+            <div className="space-y-2 rounded-xl bg-slate-50 p-3 text-sm">
               <h3 className="font-semibold">{t("createPost.step3.reviewTitle")}</h3>
               <div className="grid grid-cols-2 gap-x-3 gap-y-1">
                 <span className="text-ink/50">{t("createPost.step3.reviewPostType")}</span>
-                <span>{formValues.post_type ? t(`createPost.step1.${formValues.post_type}`) : "—"}</span>
+                <span>{formValues.post_type ? t(`createPost.step1.${formValues.post_type}`) : "-"}</span>
 
                 <span className="text-ink/50">{t("createPost.step3.reviewCategory")}</span>
-                <span>{formValues.category ? t(`createPost.step1.categories.${formValues.category}`) : "—"}</span>
+                <span>{formValues.category ? t(`createPost.step1.categories.${formValues.category}`) : "-"}</span>
 
                 <span className="text-ink/50">{t("createPost.step3.reviewDescription")}</span>
-                <span>{formValues.description || "—"}</span>
+                <span>{formValues.description || "-"}</span>
 
                 <span className="text-ink/50">{t("createPost.step3.reviewLocation")}</span>
-                <span>{formValues.location_text || "—"}</span>
+                <span>{formValues.location_text || "-"}</span>
 
                 <span className="text-ink/50">{t("createPost.step3.reviewTimeStart")}</span>
-                <span>{formValues.event_time_start || "—"}</span>
+                <span>{formValues.event_time_start || "-"}</span>
 
                 <span className="text-ink/50">{t("createPost.step3.reviewTimeEnd")}</span>
-                <span>{formValues.event_time_end || "—"}</span>
+                <span>{formValues.event_time_end || "-"}</span>
 
                 <span className="text-ink/50">{t("createPost.step3.reviewPrivate")}</span>
-                <span>{formValues.private_identifying_info ? "✔" : "—"}</span>
+                <span>{formValues.private_identifying_info ? "Yes" : "-"}</span>
+
+                <span className="text-ink/50">{t("createPost.step3.reviewImage")}</span>
+                <span>{selectedImage?.name || "-"}</span>
               </div>
             </div>
 
-            {serverError && (
-              <p className="text-sm text-red-600">{serverError}</p>
-            )}
+            {serverError && <p className="text-sm text-red-600">{serverError}</p>}
           </fieldset>
         )}
 
-        {/* Navigation buttons */}
         <div className="flex gap-3">
           {step > 1 && (
             <button

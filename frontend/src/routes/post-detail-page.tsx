@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { useQuery, useMutation } from "@tanstack/react-query";
 
 import { useAuth } from "../features/auth/auth-context";
-import { fetchPublicPostDetail, reportPost } from "../features/posts/api/posts-api";
+import { fetchPublicPostDetail, getImageUrl, reportPost } from "../features/posts/api/posts-api";
 
 export function PostDetailPage() {
   const { postId } = useParams<{ postId: string }>();
@@ -88,6 +88,14 @@ export function PostDetailPage() {
         </div>
 
         <h2 className="text-lg font-bold text-ink leading-snug">{post.title_public}</h2>
+
+        {post.public_image_ids.length > 0 && (
+          <div className="grid gap-3 sm:grid-cols-2">
+            {post.public_image_ids.map((imageId) => (
+              <PostDetailImage key={imageId} imageId={imageId} alt={post.title_public} />
+            ))}
+          </div>
+        )}
 
         <div className="space-y-3 pt-2 text-sm text-slate-700">
           {post.description_public && (
@@ -197,5 +205,25 @@ export function PostDetailPage() {
         </div>
       )}
     </section>
+  );
+}
+
+function PostDetailImage({ imageId, alt }: { imageId: string; alt: string }) {
+  const [isBroken, setIsBroken] = useState(false);
+
+  if (isBroken) {
+    return null;
+  }
+
+  return (
+    <div className="overflow-hidden rounded-2xl border border-line bg-surface">
+      <img
+        src={getImageUrl(imageId)}
+        alt={alt}
+        loading="lazy"
+        onError={() => setIsBroken(true)}
+        className="h-64 w-full object-cover"
+      />
+    </div>
   );
 }

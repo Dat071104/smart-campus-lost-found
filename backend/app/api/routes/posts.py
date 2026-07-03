@@ -4,7 +4,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, status, Query
 from sqlalchemy import or_, and_
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.api.deps.auth import get_current_user
 from app.core.config import get_settings
@@ -338,7 +338,7 @@ def get_public_posts(
     end_date: datetime | None = Query(default=None),
     db: Session = Depends(get_db),
 ) -> PostPublicPaginationResponse:
-    query = db.query(Post).filter(Post.status == PostStatus.ACTIVE)
+    query = db.query(Post).options(selectinload(Post.images)).filter(Post.status == PostStatus.ACTIVE)
 
     if post_type is not None:
         query = query.filter(Post.post_type == post_type)
@@ -394,8 +394,13 @@ def get_public_post(
     post_id: UUID,
     db: Session = Depends(get_db),
 ) -> PostPublicResponse:
-    post = db.get(Post, post_id)
-    if post is None or post.status != PostStatus.ACTIVE:
+    post = (
+        db.query(Post)
+        .options(selectinload(Post.images))
+        .filter(Post.id == post_id, Post.status == PostStatus.ACTIVE)
+        .first()
+    )
+    if post is None:
         raise ApiException(
             status_code=404,
             error_code="post_not_found",

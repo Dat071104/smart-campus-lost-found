@@ -113,6 +113,7 @@ export interface PublicPostItem {
   event_time_start: string | null;
   event_time_end: string | null;
   status: string;
+  public_image_ids: string[];
   created_at: string;
   updated_at: string;
 }
@@ -421,4 +422,3 @@ export function getImageUrl(imageId: string): string {
   const apiBase = (import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000").replace(/\/$/, "");
   return `${apiBase}/api/v1/images/${imageId}`;
 }
-

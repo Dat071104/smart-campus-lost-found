@@ -16,16 +16,12 @@ from app.services.auth import get_user_by_id
 bearer_scheme = HTTPBearer(auto_error=False)
 
 
-def get_current_user(
+def get_current_user_optional(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     db: Session = Depends(get_db),
-) -> User:
+) -> User | None:
     if credentials is None:
-        raise ApiException(
-            status_code=401,
-            error_code="authentication_required",
-            message_key="auth.errors.authentication_required",
-        )
+        return None
 
     payload = decode_access_token(credentials.credentials)
     user_id = UUID(payload["sub"])
@@ -36,6 +32,21 @@ def get_current_user(
             status_code=401,
             error_code="invalid_token",
             message_key="auth.errors.invalid_token",
+        )
+
+    return user
+
+
+def get_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    db: Session = Depends(get_db),
+) -> User:
+    user = get_current_user_optional(credentials, db)
+    if user is None:
+        raise ApiException(
+            status_code=401,
+            error_code="authentication_required",
+            message_key="auth.errors.authentication_required",
         )
 
     return user

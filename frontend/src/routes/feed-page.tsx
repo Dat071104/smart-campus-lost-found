@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 
-import { fetchPublicPosts, PostType, PostCategory } from "../features/posts/api/posts-api";
+import { fetchPublicPosts, getImageUrl, PostType, PostCategory } from "../features/posts/api/posts-api";
 
 export function FeedPage() {
   const { t } = useTranslation();
@@ -200,6 +200,9 @@ export function FeedPage() {
               <h3 className="mt-2 text-base font-semibold text-ink leading-snug">
                 {post.title_public}
               </h3>
+              {post.public_image_ids.length > 0 && (
+                <FeedPostImage imageId={post.public_image_ids[0]} alt={post.title_public} />
+              )}
               {post.description_public && (
                 <p className="mt-1 text-sm text-slate-500 line-clamp-2">
                   {post.description_public}
@@ -238,5 +241,25 @@ export function FeedPage() {
         </div>
       )}
     </section>
+  );
+}
+
+function FeedPostImage({ imageId, alt }: { imageId: string; alt: string }) {
+  const [isBroken, setIsBroken] = useState(false);
+
+  if (isBroken) {
+    return null;
+  }
+
+  return (
+    <div className="mt-3 overflow-hidden rounded-2xl border border-line bg-surface">
+      <img
+        src={getImageUrl(imageId)}
+        alt={alt}
+        loading="lazy"
+        onError={() => setIsBroken(true)}
+        className="h-48 w-full object-cover"
+      />
+    </div>
   );
 }

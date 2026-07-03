@@ -9,7 +9,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from pgvector.sqlalchemy import Vector
 
 from app.db.base_class import Base
-from app.models.enums import PostCategory, PostStatus, PostType, enum_values
+from app.models.enums import ImageScope, PostCategory, PostStatus, PostType, enum_values
 from app.models.mixins import TimestampMixin, UUIDPrimaryKeyMixin
 
 
@@ -71,3 +71,16 @@ class Post(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     def location_public(self) -> str | None:
         from app.services.sanitizer import sanitize_text
         return sanitize_text(self.location_text) if self.location_text else None
+
+    @property
+    def public_image_ids(self) -> list[UUIDValue]:
+        images = getattr(self, "images", None) or []
+        return [
+            image.id
+            for image in images
+            if image.deleted_at is None
+            and (
+                image.scope == ImageScope.PUBLIC
+                or getattr(image.scope, "value", image.scope) == ImageScope.PUBLIC.value
+            )
+        ]

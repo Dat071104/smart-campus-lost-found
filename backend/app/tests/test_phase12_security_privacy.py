@@ -15,6 +15,7 @@ Focus areas:
 
 from __future__ import annotations
 
+import io
 from uuid import UUID
 
 import pytest
@@ -123,6 +124,42 @@ class TestPhase12SecurityPrivacy:
         assert "raw_form_json_private" not in body
         assert RAW_PHONE not in body
         assert RAW_EMAIL not in body
+
+    def test_public_feed_and_detail_expose_only_public_image_ids(
+        self, client, auth_headers
+    ):
+        """Public responses may expose only PUBLIC-scope image ids."""
+        post_id = self._create_and_publish_post(client, auth_headers)
+
+        public_upload = client.post(
+            f"/api/v1/posts/{post_id}/images",
+            headers=auth_headers,
+            files={"file": ("public.jpg", io.BytesIO(b'\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00\xff\xd9'), "image/jpeg")},
+            params={"scope": "public"},
+        )
+        assert public_upload.status_code == 201
+        public_image_id = public_upload.json()["id"]
+
+        private_upload = client.post(
+            f"/api/v1/posts/{post_id}/images",
+            headers=auth_headers,
+            files={"file": ("private.jpg", io.BytesIO(b'\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00\xff\xd9'), "image/jpeg")},
+            params={"scope": "private"},
+        )
+        assert private_upload.status_code == 201
+        private_image_id = private_upload.json()["id"]
+
+        detail_res = client.get(f"/api/v1/posts/{post_id}")
+        assert detail_res.status_code == 200
+        detail_data = detail_res.json()
+        assert detail_data["public_image_ids"] == [public_image_id]
+        assert private_image_id not in detail_data["public_image_ids"]
+
+        feed_res = client.get("/api/v1/posts")
+        assert feed_res.status_code == 200
+        feed_post = next(item for item in feed_res.json()["items"] if item["id"] == post_id)
+        assert feed_post["public_image_ids"] == [public_image_id]
+        assert private_image_id not in feed_post["public_image_ids"]
 
     # --- Test 2: Admin report list excludes private fields ---
 

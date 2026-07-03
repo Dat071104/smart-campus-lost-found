@@ -106,7 +106,9 @@
       "location": "Vi tri",
       "locationPlaceholder": "Vi du: Thu vien tang 1",
       "eventTimeStart": "Thoi gian bat dau",
-      "eventTimeEnd": "Thoi gian ket thuc"
+      "eventTimeEnd": "Thoi gian ket thuc",
+      "image": "Anh tuy chon",
+      "imageHelp": "Ban co the dinh kem anh cong khai ngay bay gio hoac de sau. Bo trong van dang bai duoc."
     },
     "step3": {
       "label": "Buoc 3: Xac nhan & gui",
@@ -120,7 +122,8 @@
       "reviewLocation": "Vi tri",
       "reviewTimeStart": "Bat dau",
       "reviewTimeEnd": "Ket thuc",
-      "reviewPrivate": "Thong tin rieng tu"
+      "reviewPrivate": "Thong tin rieng tu",
+      "reviewImage": "Anh"
     },
     "submit": "Luu ban nhap",
     "next": "Tiep",

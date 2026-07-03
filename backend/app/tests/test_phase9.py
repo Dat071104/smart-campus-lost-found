@@ -475,7 +475,7 @@ class TestPhase9ImageUpload:
         )
         assert r.status_code == 401
 
-    def test_unauthenticated_retrieval_rejected(self, client, auth_headers):
+    def test_unauthenticated_private_retrieval_rejected(self, client, auth_headers):
         post_id = _create_and_publish_post(client, auth_headers, "lost")
         upload_r = client.post(
             f"/api/v1/posts/{post_id}/images",
@@ -488,3 +488,18 @@ class TestPhase9ImageUpload:
 
         r = client.get(f"/api/v1/images/{image_id}")
         assert r.status_code == 401
+
+    def test_unauthenticated_public_retrieval_allowed_for_active_post(self, client, auth_headers):
+        post_id = _create_and_publish_post(client, auth_headers, "lost")
+        upload_r = client.post(
+            f"/api/v1/posts/{post_id}/images",
+            headers=auth_headers,
+            files={"file": ("photo.jpg", io.BytesIO(_make_jpeg_bytes()), "image/jpeg")},
+            params={"scope": "public"},
+        )
+        assert upload_r.status_code == 201
+        image_id = upload_r.json()["id"]
+
+        r = client.get(f"/api/v1/images/{image_id}")
+        assert r.status_code == 200
+        assert r.headers["content-type"].startswith("image/jpeg")

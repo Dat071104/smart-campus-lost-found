@@ -106,7 +106,9 @@
       "location": "Location",
       "locationPlaceholder": "e.g. Library 1st floor",
       "eventTimeStart": "Event start time",
-      "eventTimeEnd": "Event end time"
+      "eventTimeEnd": "Event end time",
+      "image": "Optional image",
+      "imageHelp": "A public image can be attached now or later. Leaving this empty still works."
     },
     "step3": {
       "label": "Step 3: Review & submit",
@@ -120,7 +122,8 @@
       "reviewLocation": "Location",
       "reviewTimeStart": "Start time",
       "reviewTimeEnd": "End time",
-      "reviewPrivate": "Private info"
+      "reviewPrivate": "Private info",
+      "reviewImage": "Image"
     },
     "submit": "Save draft",
     "next": "Next",

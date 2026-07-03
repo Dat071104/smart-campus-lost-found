@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, UploadFile, File, status
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
-from app.api.deps.auth import get_current_user
+from app.api.deps.auth import get_current_user, get_current_user_optional
 from app.core.errors import ApiException
 from app.db.session import get_db
 from app.models.conversation import Conversation
@@ -35,6 +35,16 @@ from app.services.images import (
 
 
 router = APIRouter()
+
+
+def _require_authenticated_user(current_user: User | None) -> User:
+    if current_user is None:
+        raise ApiException(
+            status_code=401,
+            error_code="authentication_required",
+            message_key="auth.errors.authentication_required",
+        )
+    return current_user
 
 
 def _image_to_response(image: PostImage) -> ImageUploadResponse:
@@ -141,7 +151,7 @@ async def upload_post_image(
 def retrieve_image(
     image_id: UUID,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User | None = Depends(get_current_user_optional),
 ) -> Response:
     """Retrieve an image. Access is gated by scope:
     - public: any authenticated user (only on active post images)
@@ -164,7 +174,8 @@ def retrieve_image(
             post = db.get(Post, image.post_id)
             if post is None or post.status != PostStatus.ACTIVE:
                 # Only owner can still see it
-                if image.owner_user_id != current_user.id:
+                authenticated_user = _require_authenticated_user(current_user)
+                if image.owner_user_id != authenticated_user.id:
                     raise ApiException(
                         status_code=403,
                         error_code="forbidden",
@@ -173,7 +184,8 @@ def retrieve_image(
         # Public images on active posts: any authenticated user may view
 
     elif scope == ImageScope.PRIVATE:
-        if image.owner_user_id != current_user.id:
+        authenticated_user = _require_authenticated_user(current_user)
+        if image.owner_user_id != authenticated_user.id:
             raise ApiException(
                 status_code=403,
                 error_code="forbidden",
@@ -197,7 +209,8 @@ def retrieve_image(
             )
         match = conv.match
         participant_ids = {match.lost_post.owner_user_id, match.found_post.owner_user_id}
-        if current_user.id not in participant_ids:
+        authenticated_user = _require_authenticated_user(current_user)
+        if authenticated_user.id not in participant_ids:
             raise ApiException(
                 status_code=403,
                 error_code="forbidden",

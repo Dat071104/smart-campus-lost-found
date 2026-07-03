@@ -35,6 +35,8 @@ services:
       start_period: 30s
     ports:
       - "${BACKEND_PORT:-8000}:8000"
+    volumes:
+      - uploads_data:/app/uploads
     depends_on:
       db:
         condition: service_healthy
@@ -53,3 +55,4 @@ services:
 
 volumes:
   db_data:
+  uploads_data:
