@@ -1,74 +1,239 @@
-"""Phase 13S-A: public feed latency bench.
+"""Phase 13S-A/13S-B: public feed latency bench.
 
-Read-only. Hits the public feed endpoint (``GET /api/v1/posts``) repeatedly
-against a running app instance and reports latency stats. No auth needed,
-no AI dependency, no writes.
+Read-only measurement of the public feed endpoint (``GET /api/v1/posts``).
+No auth needed, no AI dependency.
+
+Phase 13S-B adds:
+- ``--sizes`` to sweep multiple page sizes in one run.
+- ``--filter-category`` / ``--filter-post-type`` to add a filtered-query row.
+- ``--dataset-sizes`` to sweep multiple dataset sizes. This mode is **not**
+  read-only overall: between passes it shells out to
+  ``scripts/scale_seed.py --reset --posts N`` to rebuild the dataset. The
+  reseed step is a subprocess write; the bench itself still only issues GET
+  requests to the feed. As a safety guard, the reseed path refuses to run
+  unless ``--base-url`` targets localhost/127.0.0.1, so a sweep can never be
+  pointed at a remote/shared database.
+
+Single-point usage (unchanged, backward compatible):
+    python scripts/bench_feed.py --base-url http://localhost:8000 --iterations 30 --size 10
+
+Sweep usage:
+    python scripts/bench_feed.py --sizes 10,25,50,100 --filter-category student_card
+    python scripts/bench_feed.py --dataset-sizes 50,200,500 --sizes 10,25,50,100
 """
 from __future__ import annotations
 
 import argparse
 import statistics
+import subprocess
+import sys
 import time
+from pathlib import Path
+from urllib.parse import urlparse
 
 import httpx
 
 DEFAULT_BASE_URL = "http://localhost:8000"
 DEFAULT_ITERATIONS = 30
+MAX_PAGE_SIZE = 100
+MAX_DATASET_SIZE = 500
+
+LOCALHOST_HOSTS = {"localhost", "127.0.0.1", "::1"}
 
 
-def run_bench(base_url: str, iterations: int, size: int) -> None:
-    url = f"{base_url}/api/v1/posts"
-    params = {"page": 1, "size": size}
+def percentile(data: list[float], pct: float) -> float:
+    if not data:
+        return 0.0
+    k = (len(data) - 1) * pct
+    f = int(k)
+    c = min(f + 1, len(data) - 1)
+    if f == c:
+        return data[f]
+    return data[f] + (data[c] - data[f]) * (k - f)
 
+
+def _measure(client: httpx.Client, url: str, params: dict, iterations: int) -> dict:
     durations_ms: list[float] = []
     last_total = None
     last_items = None
 
-    with httpx.Client(timeout=10.0) as client:
-        for i in range(iterations):
-            start = time.perf_counter()
-            response = client.get(url, params=params)
-            elapsed_ms = (time.perf_counter() - start) * 1000.0
-            response.raise_for_status()
-            body = response.json()
-            durations_ms.append(elapsed_ms)
-            last_total = body.get("total")
-            last_items = len(body.get("items", []))
+    for _ in range(iterations):
+        start = time.perf_counter()
+        response = client.get(url, params=params)
+        elapsed_ms = (time.perf_counter() - start) * 1000.0
+        response.raise_for_status()
+        body = response.json()
+        durations_ms.append(elapsed_ms)
+        last_total = body.get("total")
+        last_items = len(body.get("items", []))
 
     durations_ms.sort()
-    count = len(durations_ms)
+    return {
+        "count": len(durations_ms),
+        "min_ms": min(durations_ms),
+        "median_ms": statistics.median(durations_ms),
+        "p95_ms": percentile(durations_ms, 0.95),
+        "max_ms": max(durations_ms),
+        "posts_returned": last_items,
+        "total": last_total,
+    }
 
-    def percentile(data: list[float], pct: float) -> float:
-        if not data:
-            return 0.0
-        k = (len(data) - 1) * pct
-        f = int(k)
-        c = min(f + 1, len(data) - 1)
-        if f == c:
-            return data[f]
-        return data[f] + (data[c] - data[f]) * (k - f)
 
-    print("Phase 13S-A public feed bench")
-    print(f"url={url} page_size={size} iterations={iterations}")
-    print(f"posts_returned_per_page={last_items} total_active_posts={last_total}")
-    print(f"count={count}")
-    print(f"min_ms={min(durations_ms):.2f}")
-    print(f"median_ms={statistics.median(durations_ms):.2f}")
-    print(f"p95_ms={percentile(durations_ms, 0.95):.2f}")
-    print(f"max_ms={max(durations_ms):.2f}")
+def _print_table(rows: list[dict]) -> None:
+    headers = ["page_size", "filter", "count", "min_ms", "median_ms", "p95_ms", "max_ms", "posts_returned", "total"]
+    widths = {h: len(h) for h in headers}
+    str_rows = []
+    for row in rows:
+        str_row = {
+            "page_size": str(row["page_size"]),
+            "filter": row["filter"],
+            "count": str(row["count"]),
+            "min_ms": f"{row['min_ms']:.2f}",
+            "median_ms": f"{row['median_ms']:.2f}",
+            "p95_ms": f"{row['p95_ms']:.2f}",
+            "max_ms": f"{row['max_ms']:.2f}",
+            "posts_returned": str(row["posts_returned"]),
+            "total": str(row["total"]),
+        }
+        str_rows.append(str_row)
+        for h in headers:
+            widths[h] = max(widths[h], len(str_row[h]))
+
+    def fmt_row(values: dict) -> str:
+        return "  ".join(values[h].ljust(widths[h]) for h in headers)
+
+    print(fmt_row({h: h for h in headers}))
+    print("  ".join("-" * widths[h] for h in headers))
+    for str_row in str_rows:
+        print(fmt_row(str_row))
+
+
+def run_sweep(
+    base_url: str,
+    iterations: int,
+    sizes: list[int],
+    filter_category: str | None,
+    filter_post_type: str | None,
+) -> list[dict]:
+    url = f"{base_url}/api/v1/posts"
+    rows: list[dict] = []
+
+    with httpx.Client(timeout=10.0) as client:
+        for size in sizes:
+            stats = _measure(client, url, {"page": 1, "size": size}, iterations)
+            rows.append({"page_size": size, "filter": "none", **stats})
+
+        if filter_category is not None or filter_post_type is not None:
+            filter_params: dict = {"page": 1, "size": sizes[0]}
+            filter_labels = []
+            if filter_category is not None:
+                filter_params["category"] = filter_category
+                filter_labels.append(f"category={filter_category}")
+            if filter_post_type is not None:
+                filter_params["post_type"] = filter_post_type
+                filter_labels.append(f"post_type={filter_post_type}")
+            stats = _measure(client, url, filter_params, iterations)
+            rows.append({"page_size": sizes[0], "filter": ",".join(filter_labels), **stats})
+
+    return rows
+
+
+def _assert_localhost(base_url: str) -> None:
+    host = urlparse(base_url).hostname
+    if host not in LOCALHOST_HOSTS:
+        print(
+            f"ERROR: --dataset-sizes reseeds the database via scale_seed.py and refuses to run "
+            f"against a non-localhost --base-url (got host={host!r}). This guard exists so a "
+            f"sweep can never truncate a remote/shared database.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+
+def run_dataset_sweep(
+    base_url: str,
+    iterations: int,
+    sizes: list[int],
+    dataset_sizes: list[int],
+    filter_category: str | None,
+    filter_post_type: str | None,
+) -> None:
+    _assert_localhost(base_url)
+
+    scripts_dir = Path(__file__).resolve().parent
+    scale_seed_path = scripts_dir / "scale_seed.py"
+
+    for dataset_size in dataset_sizes:
+        print(f"\n=== Reseeding dataset: --posts {dataset_size} (write step, not part of the read-only measurement) ===")
+        result = subprocess.run(
+            [sys.executable, str(scale_seed_path), "--reset", "--posts", str(dataset_size)],
+            cwd=str(scripts_dir.parent),
+            capture_output=True,
+            text=True,
+        )
+        if result.returncode != 0:
+            print(result.stdout)
+            print(result.stderr, file=sys.stderr)
+            print(f"ERROR: reseed at --posts {dataset_size} failed (exit {result.returncode}). Skipping this dataset size.", file=sys.stderr)
+            continue
+        for line in result.stdout.splitlines():
+            if line.startswith("Phase 13S-A scale seed inventory") or line.startswith("users="):
+                print(line)
+
+        print(f"\n--- Page-size sweep at dataset_size={dataset_size} (read-only GETs) ---")
+        rows = run_sweep(base_url, iterations, sizes, filter_category, filter_post_type)
+        _print_table(rows)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Bench the public feed endpoint latency.")
     parser.add_argument("--base-url", default=DEFAULT_BASE_URL, help="Base URL of the running app (default http://localhost:8000).")
-    parser.add_argument("--iterations", type=int, default=DEFAULT_ITERATIONS, help="Number of requests to send (default 30).")
-    parser.add_argument("--size", type=int, default=10, help="Page size to request (default 10, matches feed default).")
+    parser.add_argument("--iterations", type=int, default=DEFAULT_ITERATIONS, help="Number of requests per measurement (default 30).")
+    parser.add_argument("--size", type=int, default=None, help="Single page size to request (backward-compatible single-point mode).")
+    parser.add_argument("--sizes", type=str, default=None, help="Comma-separated page sizes to sweep, e.g. 10,25,50,100 (max 100 each).")
+    parser.add_argument("--dataset-sizes", type=str, default=None, help="Comma-separated dataset sizes to sweep via scale_seed.py --reset --posts N (max 500 each). Not read-only overall.")
+    parser.add_argument("--filter-category", type=str, default=None, help="Add a filtered-query bench row using this category value.")
+    parser.add_argument("--filter-post-type", type=str, default=None, help="Add a filtered-query bench row using this post_type value.")
     args = parser.parse_args()
 
     if args.iterations < 1:
         parser.error("--iterations must be at least 1")
 
-    run_bench(args.base_url, args.iterations, args.size)
+    if args.sizes is not None:
+        sizes = [int(s.strip()) for s in args.sizes.split(",") if s.strip()]
+    elif args.size is not None:
+        sizes = [args.size]
+    else:
+        sizes = [10]
+
+    for size in sizes:
+        if size < 1:
+            parser.error(f"page size must be at least 1 (got {size})")
+        if size > MAX_PAGE_SIZE:
+            parser.error(f"page size {size} exceeds the route's cap of {MAX_PAGE_SIZE} (le=100)")
+
+    if args.dataset_sizes is not None:
+        dataset_sizes = [int(s.strip()) for s in args.dataset_sizes.split(",") if s.strip()]
+        for ds in dataset_sizes:
+            if ds < 1:
+                parser.error(f"dataset size must be at least 1 (got {ds})")
+            if ds > MAX_DATASET_SIZE:
+                parser.error(f"dataset size {ds} exceeds the cap of {MAX_DATASET_SIZE}")
+
+        run_dataset_sweep(
+            args.base_url,
+            args.iterations,
+            sizes,
+            dataset_sizes,
+            args.filter_category,
+            args.filter_post_type,
+        )
+        return
+
+    print("Phase 13S-B public feed bench")
+    print(f"base_url={args.base_url} iterations={args.iterations} sizes={sizes}")
+    rows = run_sweep(args.base_url, args.iterations, sizes, args.filter_category, args.filter_post_type)
+    _print_table(rows)
 
 
 if __name__ == "__main__":
