@@ -175,7 +175,7 @@ def _create_post(session: Session, seed: DemoPostSeed, users: dict[str, User]) -
             "notice": "Synthetic Phase 12D demo data only.",
         },
         location_text=seed.location_text,
-        location_normalized=seed.location_text.lower(),
+        location_normalized=Post.compute_location_search(seed.location_text),
         event_time_start=seed.event_time_start,
         event_time_end=None,
         status=PostStatus.ACTIVE,

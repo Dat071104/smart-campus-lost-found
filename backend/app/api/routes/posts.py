@@ -3,7 +3,7 @@ from datetime import datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, status, Query
-from sqlalchemy import or_, and_
+from sqlalchemy import or_, and_, false
 from sqlalchemy.orm import Session, selectinload
 
 from app.api.deps.auth import get_current_user
@@ -29,7 +29,7 @@ from app.schemas.post import (
 )
 from app.schemas.matching import MatchCandidateResponse, MatchCandidateRunResponse
 from app.services.local_ai_category_gateway import CategorySuggestionRequest, suggest_category_ai
-from app.services.sanitizer import build_public_preview, sanitize_text
+from app.services.sanitizer import build_public_preview, contains_raw_pii, sanitize_text
 from app.services.matching import MatchingService
 
 
@@ -204,6 +204,7 @@ def create_draft(
         description_private=combined_description_private,
         raw_form_json_private=payload.raw_form_json_private,
         location_text=payload.location_text,
+        location_normalized=Post.compute_location_search(payload.location_text),
         event_time_start=payload.event_time_start,
         event_time_end=payload.event_time_end,
         status=PostStatus.DRAFT,
@@ -294,6 +295,7 @@ def publish_draft(
     # Save to DB and change status to active
     post.title_public = title_public
     post.description_public = description_public
+    post.location_normalized = Post.compute_location_search(post.location_text)
     post.status = PostStatus.ACTIVE
 
     # Generate and store embedding
@@ -353,8 +355,15 @@ def get_public_posts(
             )
         )
     if location is not None:
-        location_search = f"%{location}%"
-        query = query.filter(Post.location_text.ilike(location_search))
+        # Close the PII oracle: a query that itself contains structured raw PII
+        # (phone, student/citizen ID, license, email) must never confirm a hidden
+        # value, so it returns no results. Non-PII location terms match normally on
+        # the lowercased location. (We match a lowercased column, not the raw one,
+        # so casing can't be used to distinguish rows either.)
+        if contains_raw_pii(location):
+            query = query.filter(false())
+        else:
+            query = query.filter(Post.location_normalized.ilike(f"%{location.lower()}%"))
     if start_date is not None:
         query = query.filter(Post.event_time_start >= start_date)
     if end_date is not None:

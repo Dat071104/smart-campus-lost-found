@@ -72,6 +72,20 @@ class Post(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         from app.services.sanitizer import sanitize_text
         return sanitize_text(self.location_text) if self.location_text else None
 
+    @staticmethod
+    def compute_location_search(location_text: str | None) -> str | None:
+        """Lowercased location used for PUBLIC feed search.
+
+        We deliberately do NOT run the full sanitizer here: the name-masking rule
+        over-masks legitimate Title-Case place names ("Library Main Floor" would
+        become "l**** m**** f****") and break ordinary location search. The PII
+        oracle the audit found was confirming *structured* PII digits (phone,
+        student/citizen ID, license, email); that is closed at query time by
+        rejecting any query for which ``contains_raw_pii`` is true (see
+        ``get_public_posts``), so structured PII can never be probed here.
+        """
+        return location_text.lower() if location_text else None
+
     @property
     def public_image_ids(self) -> list[UUIDValue]:
         images = getattr(self, "images", None) or []

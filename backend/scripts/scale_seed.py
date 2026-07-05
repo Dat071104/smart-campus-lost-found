@@ -124,7 +124,7 @@ def _create_post(session: Session, *, index: int, owner: User, users_count: int)
             "notice": "Synthetic Phase 13S-A scale seed data only.",
         },
         location_text=location_text,
-        location_normalized=location_text.lower(),
+        location_normalized=Post.compute_location_search(location_text),
         event_time_start=_dt(index * 3),
         event_time_end=None,
         status=PostStatus.ACTIVE,
