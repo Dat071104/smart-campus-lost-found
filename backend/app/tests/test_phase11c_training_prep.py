@@ -12,8 +12,16 @@ from app.training.phase11c.teacher_client import (
 )
 
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
-PHASE11C_DIR = REPO_ROOT / "backend" / "app" / "training" / "phase11c"
+# Locate the phase11c package relative to its own import location rather than via
+# `parents[N]` arithmetic. The repo layout (backend/app/...) and the container
+# layout (/app/app/...) put the package at different depths, so a hard-coded
+# `parents[3]` resolved to the wrong path in the container (that was the real cause
+# of the container FileNotFoundError, not a "not packaged" issue — the assets ARE
+# shipped). Deriving the path from the module makes these tests pass in both.
+import app.training.phase11c as _phase11c_pkg
+
+PHASE11C_DIR = Path(_phase11c_pkg.__file__).resolve().parent
+REPO_ROOT = PHASE11C_DIR.parents[3]  # phase11c -> training -> app -> (backend|/app root)
 CONFIG_DIR = PHASE11C_DIR / "configs"
 NOTEBOOK_DIR = PHASE11C_DIR / "notebooks"
 
