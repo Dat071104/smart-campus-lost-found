@@ -4,9 +4,13 @@ Privacy-first campus lost-and-found web app with deterministic PII masking, expl
 
 ## Current Status
 
-Phase 13C (final submission) — all 13 phases complete and verified.
+Final submission — Phases 1–13 complete and verified, including the 13V (vision
+lite), 13S (scale / match-SLA / chat-realtime), 13T (text-AI no-photo fill), and
+13W (webcam capture) streams. A full-submission audit (2026-07-05) reconciled the
+governance docs and fixed a public-feed location-search PII leak; see
+`docs/reports/phase13/FULL_SUBMISSION_AUDIT_phase1-13.md`.
 
-The application runs locally via Docker Compose (PostgreSQL/pgvector, FastAPI backend, Vite frontend). Full Playwright E2E (18 passing), deterministic demo seed, and production-like smoke verification are documented.
+The application runs locally via Docker Compose (PostgreSQL/pgvector, FastAPI backend, Vite frontend). Playwright E2E (12 spec files), deterministic demo seed, and production-like smoke verification are documented.
 
 **Core principle**: The app runs safely without AI. Rule-based masking is the authoritative source of truth for public-safe content. Local AI (Mode 1) provides optional category suggestion only, behind deterministic fallback.
 
@@ -43,7 +47,7 @@ docker compose -f infra/docker-compose.yml exec backend python scripts/demo_seed
 - Backend: FastAPI + Pydantic + SQLAlchemy 2.x + Alembic
 - Data: PostgreSQL + pgvector
 - Auth: JWT/session
-- AI: Local optional path (Ollama/Qwen, category suggestion only)
+- AI: Local optional path (Gemma 3 4B via Ollama + Tesseract OCR; optional image/text auto-fill and category suggestion, always behind the deterministic sanitizer)
 - Infrastructure: Docker Compose
 
 ## Phase Principle
