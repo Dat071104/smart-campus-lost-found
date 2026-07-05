@@ -195,15 +195,27 @@ export function ImageRedactionEditor({
     redrawCanvas();
   }, [canvasSize, redrawCanvas]);
 
-  /** Get pointer position relative to canvas element space. */
+  /**
+   * Get pointer position in canvas bitmap coordinate space.
+   *
+   * The canvas is styled `w-full` and stretches to its container width
+   * (capped only by a max-width), so its CSS-rendered box size frequently
+   * differs from its `width`/`height` bitmap attributes. getBoundingClientRect
+   * reports the CSS box, but fillRect draws in bitmap space — without this
+   * scale correction, drawn rectangles land at the wrong position (and, for
+   * any point beyond the bitmap's own width/height, entirely off-canvas,
+   * silently skipping the redaction).
+   */
   const getCanvasPos = useCallback(
     (e: React.PointerEvent): { x: number; y: number } => {
       const canvas = canvasRef.current;
       if (!canvas) return { x: 0, y: 0 };
       const rect = canvas.getBoundingClientRect();
+      const scaleX = canvas.width / rect.width;
+      const scaleY = canvas.height / rect.height;
       return {
-        x: e.clientX - rect.left,
-        y: e.clientY - rect.top,
+        x: (e.clientX - rect.left) * scaleX,
+        y: (e.clientY - rect.top) * scaleY,
       };
     },
     [],

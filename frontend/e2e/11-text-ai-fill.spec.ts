@@ -78,7 +78,13 @@ test.describe("Phase 13T text-AI no-photo fill", () => {
 
     await expect(step2.getByRole("button", { name: /Suggest from description/ })).toBeVisible();
 
-    const filePath = path.join(dirname, "support", "fixtures", "sample.png");
+    // A larger fixture is required here: the redaction canvas is CSS-stretched
+    // to its container width (see image-redaction-editor.tsx getCanvasPos),
+    // so pointer positions are scaled down into bitmap space. A 4x4px image
+    // (the old sample.png) can no longer produce a >2px bitmap rectangle once
+    // that scaling is correct, so this uses the same 200x150 fixture as the
+    // dedicated redaction pixel-burn spec.
+    const filePath = path.join(dirname, "support", "fixtures", "redaction-target.png");
     await step2.locator('input[type="file"]').setInputFiles(filePath);
 
     // Draw a redaction rectangle on the canvas so "Apply redaction" is enabled.
