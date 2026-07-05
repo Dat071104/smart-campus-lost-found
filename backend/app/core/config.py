@@ -30,6 +30,7 @@ class Settings(BaseSettings):
     )
     jwt_algorithm: str = Field(default="HS256", alias="JWT_ALGORITHM")
     access_token_expire_minutes: int = Field(default=60, alias="ACCESS_TOKEN_EXPIRE_MINUTES")
+    allowed_origins: str = Field(default="", alias="ALLOWED_ORIGINS")
 
     # Phase 09 – image upload
     upload_dir: str = Field(default="uploads", alias="UPLOAD_DIR")
@@ -62,6 +63,9 @@ class Settings(BaseSettings):
                 f"'{self.app_env}'; refusing to start with the insecure default."
             )
         return self
+
+    def allowed_origins_list(self) -> list[str]:
+        return [origin.strip() for origin in self.allowed_origins.split(",") if origin.strip()]
 
 
 @lru_cache
