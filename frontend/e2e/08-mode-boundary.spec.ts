@@ -7,11 +7,12 @@ function uniqueEmail(prefix: string) {
 }
 
 /**
- * Mode 0 is the only mode with a browser-reachable surface: the frontend never
- * calls an AI/category-suggestion endpoint, so preview/publish output is a
- * deterministic function of submitted form fields. Mode 1 (category suggestion)
- * has no frontend UI wiring (backend-only gateway per 11D-D2) and is therefore
- * not exercised here - this spec asserts Mode 0 determinism only.
+ * Mode 0 determinism: preview/publish output is a deterministic function of the
+ * submitted form fields, independent of any AI. (Since 13T the create-post form
+ * does offer an optional text-AI suggest button, but in Mode 0 the endpoint
+ * returns `source:"disabled"`, the button self-hides, and nothing it could return
+ * is written into the published post - so publish output stays deterministic.
+ * The button's Mode-0 behavior is covered by 11-text-ai-fill.spec.ts.)
  */
 test.describe("Mode 0 deterministic boundary", () => {
   test("identical draft input produces the same public preview output twice", async ({ request }) => {

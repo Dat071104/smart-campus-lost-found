@@ -76,6 +76,12 @@ export function CreateDraftForm() {
   const [publishedPost, setPublishedPost] = useState(false);
   const [selectedImage, setSelectedImage] = useState<File | null>(null);
   const [textAiState, setTextAiState] = useState<"idle" | "loading" | "suggested" | "empty" | "error">("idle");
+  // Mode 0 (USE_LOCAL_AI=false): the endpoint answers `source:"disabled"`. The
+  // first time we learn AI is off we hide the affordance for the session so no AI
+  // button lingers in Mode 0. (A dedicated capabilities endpoint would let us hide
+  // it before first click too — tracked as a production-readiness item, not a
+  // submission blocker; the handler is already fail-safe in Mode 0 regardless.)
+  const [aiAvailable, setAiAvailable] = useState(true);
 
   const {
     register,
@@ -127,6 +133,8 @@ export function CreateDraftForm() {
     try {
       const result = await suggestFromText(description, token);
       if (result.source === "disabled") {
+        // AI is off (Mode 0): hide the button for the rest of this session.
+        setAiAvailable(false);
         setTextAiState("idle");
         return;
       }
@@ -382,7 +390,7 @@ export function CreateDraftForm() {
                   },
                 })}
               />
-              {!selectedImage && (
+              {!selectedImage && aiAvailable && (
                 <div className="mt-2 space-y-1.5">
                   <button
                     type="button"

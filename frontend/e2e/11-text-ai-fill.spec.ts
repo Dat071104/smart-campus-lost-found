@@ -48,6 +48,10 @@ test.describe("Phase 13T text-AI no-photo fill", () => {
       "E2E fake synthetic brown leather wallet."
     );
 
+    // Audit fix (FAIL #3): once the endpoint reports AI is disabled (Mode 0),
+    // the suggest button hides itself so no AI affordance lingers in Mode 0.
+    await expect(suggestButton).toHaveCount(0);
+
     await step2.getByPlaceholder("e.g. Library 1st floor").fill("E2E Library 1st floor");
     await page.getByRole("button", { name: "Next", exact: true }).click();
 
