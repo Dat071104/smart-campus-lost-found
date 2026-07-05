@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -16,6 +16,23 @@ import {
 } from "../features/posts/api/posts-api";
 
 
+const POLL_INTERVAL_MS = 3000;
+
+/** Tracks document visibility so polling can pause on a backgrounded tab. */
+function useIsDocumentVisible(): boolean {
+  const [isVisible, setIsVisible] = useState(
+    typeof document === "undefined" ? true : document.visibilityState === "visible"
+  );
+
+  useEffect(() => {
+    const handleVisibilityChange = () => setIsVisible(document.visibilityState === "visible");
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", handleVisibilityChange);
+  }, []);
+
+  return isVisible;
+}
+
 export function ChatPage() {
   const { t } = useTranslation();
   const { conversationId } = useParams<{ conversationId?: string }>();
@@ -25,48 +42,48 @@ export function ChatPage() {
   const [messageBody, setMessageBody] = useState("");
   const [imageUploadError, setImageUploadError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const isDocumentVisible = useIsDocumentVisible();
+  const [now, setNow] = useState(() => Date.now());
+  const isPollingActive = Boolean(conversationId && token) && isDocumentVisible;
 
-
-  if (!isAuthenticated || !token || !currentUser) {
-    return (
-      <div className="rounded-3xl border border-line bg-panel p-4 text-center">
-        <h2 className="text-lg font-semibold">{t("createPost.authRequired.title")}</h2>
-        <p className="mt-2 text-sm text-slate-600">{t("createPost.authRequired.message")}</p>
-        <Link
-          to="/login"
-          className="mt-4 inline-block rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white hover:opacity-90 transition"
-        >
-          {t("createPost.authRequired.login")}
-        </Link>
-      </div>
-    );
-  }
+  // Ticks the "last updated Xs ago" label; only runs while the thread is open and visible.
+  // Declared before the early auth-guard return below to keep hook order stable.
+  useEffect(() => {
+    if (!isPollingActive) return undefined;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [isPollingActive]);
 
   // Fetch conversations list
   const { data: conversations, isLoading: isListLoading } = useQuery({
     queryKey: ["conversations", token],
-    queryFn: () => getConversations(token),
+    queryFn: () => getConversations(token!),
     enabled: Boolean(token),
   });
 
   // Fetch details if selected
   const { data: conversation, isLoading: isDetailLoading } = useQuery({
     queryKey: ["conversation-detail", conversationId, token],
-    queryFn: () => getConversationDetail(conversationId!, token),
+    queryFn: () => getConversationDetail(conversationId!, token!),
     enabled: Boolean(conversationId && token),
   });
 
-  // Polling for messages
-  const { data: polledMessages } = useQuery({
+  // Polling for messages — paused when the tab is hidden or no conversation is open
+  const {
+    data: polledMessages,
+    dataUpdatedAt: messagesUpdatedAt,
+    isFetching: isMessagesFetching,
+  } = useQuery({
     queryKey: ["conversation-messages", conversationId, token],
-    queryFn: () => getMessages(conversationId!, token),
+    queryFn: () => getMessages(conversationId!, token!),
     enabled: Boolean(conversationId && token),
-    refetchInterval: 3000, // Poll every 3 seconds
+    refetchInterval: isPollingActive ? POLL_INTERVAL_MS : false,
+    refetchIntervalInBackground: false,
   });
 
   // Send message mutation
   const sendMutation = useMutation({
-    mutationFn: (body: string) => sendMessage(conversationId!, body, token),
+    mutationFn: (body: string) => sendMessage(conversationId!, body, token!),
     onSuccess: () => {
       setMessageBody("");
       queryClient.invalidateQueries({
@@ -83,7 +100,7 @@ export function ChatPage() {
 
   // Image upload mutation
   const imageMutation = useMutation({
-    mutationFn: (file: File) => uploadConversationImage(conversationId!, file, token),
+    mutationFn: (file: File) => uploadConversationImage(conversationId!, file, token!),
     onSuccess: () => {
       setImageUploadError(null);
       queryClient.invalidateQueries({
@@ -123,15 +140,16 @@ export function ChatPage() {
   // Fetch confirmations
   const { data: confirmationsStatus } = useQuery({
     queryKey: ["match-confirmations", conversation?.match_id, token],
-    queryFn: () => getMatchConfirmations(conversation!.match_id, token),
+    queryFn: () => getMatchConfirmations(conversation!.match_id, token!),
     enabled: Boolean(conversation?.match_id && token),
-    refetchInterval: 3000,
+    refetchInterval: isPollingActive ? POLL_INTERVAL_MS : false,
+    refetchIntervalInBackground: false,
   });
 
   // Mutation to submit confirmation
   const confirmationMutation = useMutation({
     mutationFn: (confirmationType: string) =>
-      submitMatchConfirmation(conversation!.match_id, confirmationType, token),
+      submitMatchConfirmation(conversation!.match_id, confirmationType, token!),
     onSuccess: () => {
       queryClient.invalidateQueries({
         queryKey: ["match-confirmations", conversation?.match_id, token],
@@ -147,6 +165,21 @@ export function ChatPage() {
       alert(t("auth.errors.request_failed"));
     },
   });
+
+  if (!isAuthenticated || !token || !currentUser) {
+    return (
+      <div className="rounded-3xl border border-line bg-panel p-4 text-center">
+        <h2 className="text-lg font-semibold">{t("createPost.authRequired.title")}</h2>
+        <p className="mt-2 text-sm text-slate-600">{t("createPost.authRequired.message")}</p>
+        <Link
+          to="/login"
+          className="mt-4 inline-block rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white hover:opacity-90 transition"
+        >
+          {t("createPost.authRequired.login")}
+        </Link>
+      </div>
+    );
+  }
 
   // Rendering Detail Thread
   if (conversationId) {
@@ -211,6 +244,9 @@ export function ChatPage() {
       conversation.status === "resolved" ||
       confirmationsStatus?.match_status === "resolved";
 
+    const secondsSinceUpdate =
+      messagesUpdatedAt > 0 ? Math.max(0, Math.floor((now - messagesUpdatedAt) / 1000)) : null;
+
     return (
       <section className="space-y-4">
         {/* Detail Header */}
@@ -240,6 +276,36 @@ export function ChatPage() {
             {partnerPost.post_type === "lost"
               ? t("createPost.step1.lost")
               : t("createPost.step1.found")}
+          </span>
+        </div>
+
+        {/* Realtime polling indicator */}
+        <div
+          data-testid="realtime-indicator"
+          className="flex items-center gap-1.5 px-1 text-4xs text-slate-400"
+        >
+          <span
+            className={`inline-block h-1.5 w-1.5 rounded-full ${
+              isPollingActive
+                ? isMessagesFetching
+                  ? "bg-accent animate-pulse"
+                  : "bg-emerald-400"
+                : "bg-slate-300"
+            }`}
+            aria-hidden="true"
+          />
+          <span>
+            {isPollingActive
+              ? t("chat.realtime.live")
+              : t("chat.realtime.paused")}
+            {secondsSinceUpdate !== null && (
+              <>
+                {" · "}
+                {secondsSinceUpdate <= 1
+                  ? t("chat.realtime.updatedJustNow")
+                  : t("chat.realtime.updatedSecondsAgo", { seconds: secondsSinceUpdate })}
+              </>
+            )}
           </span>
         </div>
 
