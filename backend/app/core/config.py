@@ -1,8 +1,11 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+INSECURE_DEFAULT_JWT_SECRET_KEY = "change-me-in-local-env-please-use-32-plus"
+PRODUCTION_APP_ENVS = {"production", "prod"}
 
 
 class Settings(BaseSettings):
@@ -22,7 +25,7 @@ class Settings(BaseSettings):
     )
     db_echo: bool = Field(default=False, alias="DB_ECHO")
     jwt_secret_key: str = Field(
-        default="change-me-in-local-env-please-use-32-plus",
+        default=INSECURE_DEFAULT_JWT_SECRET_KEY,
         alias="JWT_SECRET_KEY",
     )
     jwt_algorithm: str = Field(default="HS256", alias="JWT_ALGORITHM")
@@ -48,6 +51,17 @@ class Settings(BaseSettings):
     local_ai_model_path: str | None = Field(default=None, alias="LOCAL_AI_MODEL_PATH")
     local_ai_url: str = Field(default="http://localhost:11434", alias="LOCAL_AI_URL")
 
+    @model_validator(mode="after")
+    def _fail_fast_on_insecure_production_secret(self) -> "Settings":
+        if (
+            self.app_env.strip().lower() in PRODUCTION_APP_ENVS
+            and self.jwt_secret_key == INSECURE_DEFAULT_JWT_SECRET_KEY
+        ):
+            raise ValueError(
+                "JWT_SECRET_KEY must be set to a real secret when APP_ENV is "
+                f"'{self.app_env}'; refusing to start with the insecure default."
+            )
+        return self
 
 
 @lru_cache
