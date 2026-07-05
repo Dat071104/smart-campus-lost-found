@@ -109,6 +109,15 @@
       "eventTimeEnd": "Event end time",
       "image": "Optional image",
       "imageHelp": "A public image can be attached now or later. Leaving this empty still works.",
+      "webcam": {
+        "chooserHint": "Use your webcam or upload an existing photo.",
+        "openButton": "📷 Open webcam",
+        "cancel": "Cancel",
+        "capture": "Capture",
+        "retake": "Retake",
+        "permissionDenied": "Camera unavailable — you can still upload a photo.",
+        "unavailableNote": "Camera unavailable — you can still upload a photo."
+      },
       "redaction": {
         "drawHelp": "Draw black rectangles over sensitive areas (faces, names, IDs) to hide them.",
         "rectCount": "{{count}} rectangle(s) drawn",

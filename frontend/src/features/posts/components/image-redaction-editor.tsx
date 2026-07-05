@@ -25,8 +25,10 @@ export function ImageRedactionEditor({
   const { t } = useTranslation();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const imageRef = useRef<HTMLImageElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
 
-  const [mode, setMode] = useState<"select" | "redact" | "done">(
+  const [mode, setMode] = useState<"select" | "webcam" | "redact" | "done">(
     initialImage ? "redact" : "select",
   );
   const [originalFile, setOriginalFile] = useState<File | null>(
@@ -42,6 +44,79 @@ export function ImageRedactionEditor({
   const [naturalSize, setNaturalSize] = useState({ w: 0, h: 0 });
   const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0 });
   const [redactedFile, setRedactedFile] = useState<File | null>(null);
+  const [webcamError, setWebcamError] = useState<string | null>(null);
+
+  const hasWebcamSupport =
+    typeof navigator !== "undefined" &&
+    typeof navigator.mediaDevices?.getUserMedia === "function";
+
+  /** Stop all tracks on the active MediaStream, if any. */
+  const stopWebcamStream = useCallback(() => {
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    streamRef.current = null;
+  }, []);
+
+  /** Component unmount: make sure the camera light never stays on. */
+  useEffect(() => {
+    return () => {
+      stopWebcamStream();
+    };
+  }, [stopWebcamStream]);
+
+  /** Open the webcam and start a live preview. */
+  const handleOpenWebcam = useCallback(async () => {
+    setWebcamError(null);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      streamRef.current = stream;
+      setMode("webcam");
+      // Video element is rendered once mode flips; attach the stream on next tick.
+      requestAnimationFrame(() => {
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+        }
+      });
+    } catch {
+      stopWebcamStream();
+      setWebcamError(t("createPost.step2.webcam.permissionDenied"));
+      setMode("select");
+    }
+  }, [stopWebcamStream, t]);
+
+  /** Cancel the live webcam preview without capturing. */
+  const handleCancelWebcam = useCallback(() => {
+    stopWebcamStream();
+    setMode("select");
+  }, [stopWebcamStream]);
+
+  /** Capture the current video frame into a File, then hand off to the redaction editor. */
+  const handleCaptureFrame = useCallback(() => {
+    const video = videoRef.current;
+    if (!video || video.videoWidth === 0) return;
+
+    const captureCanvas = document.createElement("canvas");
+    captureCanvas.width = video.videoWidth;
+    captureCanvas.height = video.videoHeight;
+    const ctx = captureCanvas.getContext("2d");
+    if (!ctx) return;
+    ctx.drawImage(video, 0, 0, captureCanvas.width, captureCanvas.height);
+
+    captureCanvas.toBlob(
+      (blob) => {
+        if (!blob) return;
+        const file = new File([blob], "webcam-capture.png", {
+          type: "image/png",
+        });
+        stopWebcamStream();
+        setOriginalFile(file);
+        setRectangles([]);
+        setRedactedFile(null);
+        setMode("redact");
+      },
+      "image/png",
+      1.0,
+    );
+  }, [stopWebcamStream]);
 
   /** Calculate display size that fits within max bounds while maintaining aspect ratio. */
   const calcDisplaySize = useCallback(
@@ -275,16 +350,73 @@ export function ImageRedactionEditor({
         <label className="mb-1.5 block text-sm font-medium">
           {t("createPost.step2.image")}
         </label>
-        <input
-          type="file"
-          accept="image/*"
-          capture="environment"
-          onChange={handleFileSelect}
-          className="block w-full rounded-xl border border-line bg-white p-3 text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-accentSoft file:px-3 file:py-2 file:text-xs file:font-semibold file:text-ink"
-        />
+        {hasWebcamSupport && (
+          <p className="text-xs text-ink/60">{t("createPost.step2.webcam.chooserHint")}</p>
+        )}
+        <div className="flex flex-wrap items-center gap-3">
+          <input
+            type="file"
+            accept="image/*"
+            capture="environment"
+            onChange={handleFileSelect}
+            className="block flex-1 rounded-xl border border-line bg-white p-3 text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-accentSoft file:px-3 file:py-2 file:text-xs file:font-semibold file:text-ink"
+          />
+          {hasWebcamSupport && (
+            <button
+              type="button"
+              onClick={handleOpenWebcam}
+              className="rounded-full border border-line bg-white px-4 py-2 text-xs font-medium text-ink"
+            >
+              {t("createPost.step2.webcam.openButton")}
+            </button>
+          )}
+        </div>
+        {webcamError && (
+          <p className="text-xs text-red-600">{webcamError}</p>
+        )}
         <p className="mt-1 text-xs text-ink/50">
           {t("createPost.step2.imageHelp")}
         </p>
+      </div>
+    );
+  }
+
+  // Mode: WEBCAM (live preview, capture one frame)
+  if (mode === "webcam") {
+    return (
+      <div className="space-y-3">
+        <label className="mb-1.5 block text-sm font-medium">
+          {t("createPost.step2.image")}
+        </label>
+        <div className="overflow-hidden rounded-xl border border-line bg-panel">
+          {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
+          <video
+            ref={videoRef}
+            autoPlay
+            playsInline
+            muted
+            className="block w-full"
+            style={{ maxWidth: `${MAX_CANVAS_W}px` }}
+          />
+          <div className="border-t border-line bg-slate-50 p-3">
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={handleCaptureFrame}
+                className="rounded-full bg-accent px-4 py-1.5 text-xs font-medium text-white"
+              >
+                {t("createPost.step2.webcam.capture")}
+              </button>
+              <button
+                type="button"
+                onClick={handleCancelWebcam}
+                className="rounded-full border border-line bg-white px-4 py-1.5 text-xs font-medium text-ink"
+              >
+                {t("createPost.step2.webcam.cancel")}
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
     );
   }

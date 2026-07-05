@@ -109,6 +109,15 @@
       "eventTimeEnd": "Thời gian kết thúc",
       "image": "Ảnh tùy chọn",
       "imageHelp": "Bạn có thể đính kèm ảnh công khai ngay bây giờ hoặc để sau. Bỏ trống vẫn đăng bài được.",
+      "webcam": {
+        "chooserHint": "Dùng webcam hoặc tải lên ảnh có sẵn.",
+        "openButton": "📷 Mở webcam",
+        "cancel": "Hủy",
+        "capture": "Chụp ảnh",
+        "retake": "Chụp lại",
+        "permissionDenied": "Không thể dùng camera — bạn vẫn có thể tải ảnh lên.",
+        "unavailableNote": "Không thể dùng camera — bạn vẫn có thể tải ảnh lên."
+      },
       "redaction": {
         "drawHelp": "Vẽ hình chữ nhật màu đen lên những vùng nhạy cảm (mặt, tên, MSSV) để che chúng.",
         "rectCount": "Đã vẽ {{count}} hình chữ nhật",
