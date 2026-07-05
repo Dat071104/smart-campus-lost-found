@@ -117,6 +117,14 @@
         "useImage": "Use this image",
         "removeImage": "Remove image",
         "changeImage": "Choose a different image"
+      },
+      "textAi": {
+        "suggestButton": "✨ Suggest from description",
+        "loading": "Analyzing your description...",
+        "badge": "AI suggested — please check",
+        "disabledNote": "AI suggestions are turned off in this deployment.",
+        "emptyNote": "Write a description first, then tap Suggest.",
+        "errorNote": "Could not get a suggestion right now. You can still fill the form manually."
       }
     },
     "step3": {
@@ -242,6 +250,12 @@
     "empty": "No conversations yet.",
     "noMessages": "No messages yet.",
     "securesSystemMessage": "Conversation started from verified match. Do not share full government ID or Student ID.",
+    "realtime": {
+      "live": "Live",
+      "paused": "Paused (tab hidden)",
+      "updatedJustNow": "updated just now",
+      "updatedSecondsAgo": "updated {{seconds}}s ago"
+    },
     "confirmations": {
       "title": "Confirmation Progress",
       "identity": "Item identity verified",

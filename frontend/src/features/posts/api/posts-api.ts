@@ -422,3 +422,24 @@ export function getImageUrl(imageId: string): string {
   const apiBase = (import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000").replace(/\/$/, "");
   return `${apiBase}/api/v1/images/${imageId}`;
 }
+
+// ---------------------------------------------------------------------------
+// Phase 13T – Text-AI no-photo fill (single-shot suggest from free text)
+// ---------------------------------------------------------------------------
+
+export interface TextSuggestionResponse {
+  ok: boolean;
+  category: string;
+  description: string;
+  source: "ai" | "fallback" | "disabled";
+  reason: string;
+  latency_ms: number | null;
+}
+
+export function suggestFromText(description: string, authToken: string) {
+  return apiRequest<TextSuggestionResponse>("/api/v1/text-ai/suggest", {
+    method: "POST",
+    authToken,
+    body: JSON.stringify({ description }),
+  });
+}

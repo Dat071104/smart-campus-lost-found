@@ -117,6 +117,14 @@
         "useImage": "Dùng ảnh này",
         "removeImage": "Xóa ảnh",
         "changeImage": "Chọn ảnh khác"
+      },
+      "textAi": {
+        "suggestButton": "✨ Gợi ý từ mô tả",
+        "loading": "Đang phân tích mô tả của bạn...",
+        "badge": "AI gợi ý — vui lòng kiểm tra lại",
+        "disabledNote": "Tính năng gợi ý AI đang tắt trên bản triển khai này.",
+        "emptyNote": "Hãy nhập mô tả trước, sau đó nhấn Gợi ý.",
+        "errorNote": "Không thể lấy gợi ý lúc này. Bạn vẫn có thể điền form thủ công."
       }
     },
     "step3": {
@@ -242,6 +250,12 @@
     "empty": "Chưa có cuộc trò chuyện nào.",
     "noMessages": "Chưa có tin nhắn nào.",
     "securesSystemMessage": "Cuộc trò chuyện được tạo từ đề xuất đã xác thực. Không chia sẻ CCCD hay MSSV đầy đủ qua chat.",
+    "realtime": {
+      "live": "Đang cập nhật",
+      "paused": "Tạm dừng (tab đang ẩn)",
+      "updatedJustNow": "vừa cập nhật xong",
+      "updatedSecondsAgo": "cập nhật {{seconds}}s trước"
+    },
     "confirmations": {
       "title": "Tiến trình xác nhận",
       "identity": "Đúng đồ vật",

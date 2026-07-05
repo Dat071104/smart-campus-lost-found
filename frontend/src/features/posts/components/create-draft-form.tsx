@@ -9,6 +9,7 @@ import {
   confirmPublish,
   createDraft,
   generatePreview,
+  suggestFromText,
   uploadPostImage,
 } from "../api/posts-api";
 import { ImageRedactionEditor } from "./image-redaction-editor";
@@ -74,12 +75,14 @@ export function CreateDraftForm() {
   const [isPublishing, setIsPublishing] = useState(false);
   const [publishedPost, setPublishedPost] = useState(false);
   const [selectedImage, setSelectedImage] = useState<File | null>(null);
+  const [textAiState, setTextAiState] = useState<"idle" | "loading" | "suggested" | "empty" | "error">("idle");
 
   const {
     register,
     handleSubmit,
     watch,
     trigger,
+    setValue,
     formState: { errors, isSubmitting },
   } = useForm<DraftFormValues>({
     resolver: zodResolver(draftSchema),
@@ -111,6 +114,36 @@ export function CreateDraftForm() {
 
   const handleRemoveImage = () => {
     setSelectedImage(null);
+  };
+
+  const handleSuggestFromText = async () => {
+    if (!token) return;
+    const description = formValues.description?.trim();
+    if (!description) {
+      setTextAiState("empty");
+      return;
+    }
+    setTextAiState("loading");
+    try {
+      const result = await suggestFromText(description, token);
+      if (result.source === "disabled") {
+        setTextAiState("idle");
+        return;
+      }
+      if (!result.ok) {
+        setTextAiState("error");
+        return;
+      }
+      if (result.category) {
+        setValue("category", result.category as DraftFormValues["category"], { shouldValidate: true });
+      }
+      if (result.description) {
+        setValue("description", result.description, { shouldValidate: true });
+      }
+      setTextAiState("suggested");
+    } catch {
+      setTextAiState("error");
+    }
   };
 
   if (!token) {
@@ -341,8 +374,37 @@ export function CreateDraftForm() {
               <textarea
                 className="min-h-[100px] w-full rounded-xl border border-line bg-white p-3 text-sm"
                 placeholder={t("createPost.step2.descriptionPlaceholder")}
-                {...register("description")}
+                {...register("description", {
+                  onChange: () => {
+                    if (textAiState === "suggested" || textAiState === "empty" || textAiState === "error") {
+                      setTextAiState("idle");
+                    }
+                  },
+                })}
               />
+              {!selectedImage && (
+                <div className="mt-2 space-y-1.5">
+                  <button
+                    type="button"
+                    onClick={handleSuggestFromText}
+                    disabled={textAiState === "loading"}
+                    className="rounded-full border border-accent/40 bg-accentSoft px-3.5 py-1.5 text-xs font-semibold text-accent transition-colors hover:bg-accent/10 disabled:opacity-50"
+                  >
+                    {textAiState === "loading"
+                      ? t("createPost.step2.textAi.loading")
+                      : t("createPost.step2.textAi.suggestButton")}
+                  </button>
+                  {textAiState === "suggested" && (
+                    <p className="text-xs font-medium text-accent">{t("createPost.step2.textAi.badge")}</p>
+                  )}
+                  {textAiState === "empty" && (
+                    <p className="text-xs text-ink/50">{t("createPost.step2.textAi.emptyNote")}</p>
+                  )}
+                  {textAiState === "error" && (
+                    <p className="text-xs text-red-600">{t("createPost.step2.textAi.errorNote")}</p>
+                  )}
+                </div>
+              )}
             </div>
 
             <div>
