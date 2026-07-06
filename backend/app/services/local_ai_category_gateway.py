@@ -10,6 +10,7 @@ import httpx
 
 from app.core.config import Settings, get_settings
 from app.models.enums import PostCategory, enum_values
+from app.services.ai_provider import get_provider_client
 from app.services.category_output_parser import parse_category_output
 from app.services.sanitizer import contains_raw_pii
 
@@ -51,6 +52,11 @@ class CategoryAIClient(Protocol):
 
 
 class HttpLocalAICategoryClient:
+    """Default `CategoryAIClient`: delegates to the configured `ProviderClient`."""
+
+    def __init__(self, provider_name: str = "ollama") -> None:
+        self._provider_name = provider_name
+
     def generate_category_output(
         self,
         *,
@@ -61,28 +67,15 @@ class HttpLocalAICategoryClient:
         model_path: str | None,
         url: str,
     ) -> str:
-        payload = {
-            "model": model,
-            "prompt": prompt,
-            "stream": False,
-            "options": {"temperature": 0.0},
-        }
-
-        # LOCAL_AI_MODEL_PATH is config-only in this task. It is reserved for a
-        # future external launcher path and is never loaded from this repo here.
-        _ = (mode, model_path)
-
-        response = httpx.post(
-            f"{url.rstrip('/')}/api/generate",
-            json=payload,
-            timeout=timeout_ms / 1000.0,
+        provider = get_provider_client(self._provider_name)
+        return provider.generate(
+            prompt=prompt,
+            timeout_ms=timeout_ms,
+            mode=mode,
+            model=model,
+            model_path=model_path,
+            url=url,
         )
-        response.raise_for_status()
-        data = response.json()
-        raw_output = data.get("response")
-        if not isinstance(raw_output, str):
-            raise RuntimeError("Local AI response missing string 'response' field.")
-        return raw_output
 
 
 def suggest_category_ai(
@@ -122,7 +115,7 @@ def suggest_category_ai(
         locale=request.locale,
         category_candidates=category_candidates,
     )
-    ai_client = client or HttpLocalAICategoryClient()
+    ai_client = client or HttpLocalAICategoryClient(provider_name=cfg.local_ai_provider)
     started = time.perf_counter()
 
     try:

@@ -24,10 +24,11 @@ class FakeVisionClient:
         return self.response
 
 
-def _settings(*, use_local_ai: bool = True, mode: str = "local_demo") -> SimpleNamespace:
+def _settings(*, use_local_ai: bool = True, mode: str = "local_demo", provider: str = "ollama") -> SimpleNamespace:
     return SimpleNamespace(
         use_local_ai=use_local_ai,
         local_ai_mode=mode,
+        local_ai_provider=provider,
         local_ai_model="gemma3:4b",
         local_ai_timeout_ms=12000,
         local_ai_model_path=None,
@@ -294,3 +295,38 @@ def test_merge_returns_empty_when_both_sources_fail():
         "description": "",
     }
     assert "0938123432" not in str(draft)
+
+
+def test_default_client_routes_through_configured_provider(monkeypatch):
+    captured: dict[str, object] = {}
+
+    def _fake_post(url: str, *, json: dict[str, object], timeout: float):
+        captured["url"] = url
+        captured["json"] = json
+        return SimpleNamespace(
+            raise_for_status=lambda: None,
+            json=lambda: {"response": '{"category":"wallet","description":"Black wallet"}'},
+        )
+
+    monkeypatch.setattr("app.services.ai_provider.httpx.post", _fake_post)
+
+    result = suggest_vision_autofill(
+        VisionSuggestionRequest(image_bytes=b"abc123"),
+        settings=_settings(provider="ollama"),
+    )
+
+    assert result["ok"] is True
+    assert result["category"] == "wallet"
+    assert captured["url"] == "http://localhost:11434/api/generate"
+    assert captured["json"]["images"] == ["YWJjMTIz"]
+
+
+def test_default_client_fails_closed_for_unknown_provider():
+    result = suggest_vision_autofill(
+        VisionSuggestionRequest(image_bytes=b"abc123"),
+        settings=_settings(provider="not-a-real-provider"),
+    )
+
+    assert result["ok"] is False
+    assert result["source"] == "fallback"
+    assert result["reason"] == "fallback_ai_error"

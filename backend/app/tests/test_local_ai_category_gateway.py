@@ -22,10 +22,11 @@ class FakeClient:
         return self.response
 
 
-def _settings(*, use_local_ai: bool = True, mode: str = "local_demo") -> SimpleNamespace:
+def _settings(*, use_local_ai: bool = True, mode: str = "local_demo", provider: str = "ollama") -> SimpleNamespace:
     return SimpleNamespace(
         use_local_ai=use_local_ai,
         local_ai_mode=mode,
+        local_ai_provider=provider,
         local_ai_model="gemma3:4b",
         local_ai_timeout_ms=12000,
         local_ai_model_path=None,
@@ -178,3 +179,37 @@ def test_raw_input_private_text_is_not_exposed_in_response():
     assert "prompt" not in str(result)
     assert "cleaned_text" not in str(result)
     assert set(result.keys()) == {"ok", "category", "source", "reason", "latency_ms"}
+
+
+def test_default_client_routes_through_configured_provider(monkeypatch):
+    captured: dict[str, object] = {}
+
+    def _fake_post(url: str, *, json: dict[str, object], timeout: float):
+        captured["url"] = url
+        return SimpleNamespace(
+            raise_for_status=lambda: None,
+            json=lambda: {"response": '{"category":"wallet"}'},
+        )
+
+    monkeypatch.setattr("app.services.ai_provider.httpx.post", _fake_post)
+
+    result = suggest_category_ai(
+        CategorySuggestionRequest(sanitized_text="Found a wallet near the library."),
+        settings=_settings(provider="ollama"),
+    )
+
+    assert result["ok"] is True
+    assert result["category"] == "wallet"
+    assert captured["url"] == "http://localhost:11434/api/generate"
+
+
+def test_default_client_fails_closed_for_unknown_provider():
+    result = suggest_category_ai(
+        CategorySuggestionRequest(sanitized_text="Found a wallet near the library."),
+        settings=_settings(provider="not-a-real-provider"),
+    )
+
+    assert result["ok"] is False
+    assert result["category"] is None
+    assert result["source"] == "fallback"
+    assert result["reason"] == "fallback_ai_error"

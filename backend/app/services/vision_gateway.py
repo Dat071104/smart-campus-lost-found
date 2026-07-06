@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import base64
 import json
 import logging
 import time
@@ -10,6 +9,7 @@ from typing import Literal, Protocol, TypedDict
 import httpx
 
 from app.models.enums import PostCategory, enum_values
+from app.services.ai_provider import get_provider_client
 from app.services.category_output_parser import parse_category_output, parse_json_object_output
 from app.services.sanitizer import contains_raw_pii, sanitize_text
 
@@ -54,6 +54,7 @@ class VisionAIClient(Protocol):
 class VisionSettings(Protocol):
     use_local_ai: bool
     local_ai_mode: LocalAIMode
+    local_ai_provider: str
     local_ai_model: str
     local_ai_timeout_ms: int
     local_ai_model_path: str | None
@@ -61,6 +62,11 @@ class VisionSettings(Protocol):
 
 
 class HttpVisionClient:
+    """Default `VisionAIClient`: delegates to the configured `ProviderClient`."""
+
+    def __init__(self, provider_name: str = "ollama") -> None:
+        self._provider_name = provider_name
+
     def generate_vision_output(
         self,
         *,
@@ -72,29 +78,16 @@ class HttpVisionClient:
         model_path: str | None,
         url: str,
     ) -> str:
-        payload = {
-            "model": model,
-            "prompt": prompt,
-            "images": [base64.b64encode(image_bytes).decode("ascii")],
-            "stream": False,
-            "options": {"temperature": 0.0},
-        }
-
-        # LOCAL_AI_MODEL_PATH is config-only in this task. It is reserved for a
-        # future external launcher path and is never loaded from this repo here.
-        _ = (mode, model_path)
-
-        response = httpx.post(
-            f"{url.rstrip('/')}/api/generate",
-            json=payload,
-            timeout=timeout_ms / 1000.0,
+        provider = get_provider_client(self._provider_name)
+        return provider.generate(
+            prompt=prompt,
+            image_bytes=image_bytes,
+            timeout_ms=timeout_ms,
+            mode=mode,
+            model=model,
+            model_path=model_path,
+            url=url,
         )
-        response.raise_for_status()
-        data = response.json()
-        raw_output = data.get("response")
-        if not isinstance(raw_output, str):
-            raise RuntimeError("Vision AI response missing string 'response' field.")
-        return raw_output
 
 
 def suggest_vision_autofill(
@@ -116,7 +109,7 @@ def suggest_vision_autofill(
         )
 
     prompt = _build_prompt(locale=request.locale, category_candidates=DEFAULT_CATEGORY_CANDIDATES)
-    ai_client = client or HttpVisionClient()
+    ai_client = client or HttpVisionClient(provider_name=settings.local_ai_provider)
     started = time.perf_counter()
 
     try:
