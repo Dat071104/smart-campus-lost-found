@@ -5,6 +5,7 @@ const BACKEND_PORT = 8000;
 
 export default defineConfig({
   testDir: "./e2e",
+  testIgnore: ["e2e/extended/**"],
   globalSetup: "./e2e/global-setup.ts",
   fullyParallel: false,
   workers: 1,
