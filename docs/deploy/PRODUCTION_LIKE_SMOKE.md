@@ -47,6 +47,16 @@ This config:
 - does not launch its own backend/frontend web servers
 - points at the already-running Compose frontend on `http://localhost:5173`
 
+For the opt-in proxy profile, run the same smoke through HTTPS:
+
+```powershell
+docker compose -f infra/docker-compose.yml --profile proxy up -d --build
+cd frontend
+$env:PLAYWRIGHT_IGNORE_HTTPS_ERRORS="true"
+node node_modules/@playwright/test/cli.js test -c playwright.proxy-smoke.config.ts
+Remove-Item Env:PLAYWRIGHT_IGNORE_HTTPS_ERRORS
+```
+
 ## Important Verification Order
 
 `backend` pytest targets reuse the real DB and can destroy the demo-seed state.
@@ -81,7 +91,8 @@ dataset.
 ## Risks
 
 - This still uses the Vite dev server, not a hardened production frontend.
-- Upload persistence remains ephemeral in the current Compose path.
+- Upload persistence survives normal Compose restarts and recreates on one
+  host, but it is still only a local Docker volume, not object storage.
 - Public API proof here confirms private fields are absent, not that every
   synthetic private-note string is semantically stripped from `description_public`.
 

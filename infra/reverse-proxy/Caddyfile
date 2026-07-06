@@ -1,0 +1,21 @@
+http://{$PROXY_HOST:localhost}:{$PROXY_HTTP_PORT:8080} {
+	redir https://{$PROXY_HOST:localhost}:{$PROXY_HTTPS_PORT:8443}{uri} 308
+}
+
+https://{$PROXY_HOST:localhost}:{$PROXY_HTTPS_PORT:8443} {
+	tls internal
+
+	header {
+		Strict-Transport-Security "max-age=300"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(self), microphone=(), geolocation=()"
+		-Server
+	}
+
+	@backend path /api/* /health*
+	reverse_proxy @backend backend:8000
+
+	reverse_proxy frontend:5173
+}

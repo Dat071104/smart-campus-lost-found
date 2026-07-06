@@ -6,13 +6,14 @@ This document describes the local Docker Compose setup for Campus Lost & Found.
 It is intended for local development, demo, and submission verification. It is
 not a production deployment guide.
 
-Three services are defined:
+Three always-on services are defined, plus one optional proxy-profile service:
 
 | Service | Image / Build | Entry Point | Port |
 | --- | --- | --- | --- |
 | `db` | `pgvector/pgvector:pg16` | PostgreSQL 16 + pgvector | 5432 |
 | `backend` | `./backend/Dockerfile` | uvicorn on `0.0.0.0:8000` | 8000 |
 | `frontend` | `./frontend/Dockerfile` | Vite dev server + proxy | 5173 |
+| `reverse-proxy` | `caddy:2.8-alpine` | local/internal TLS termination (profile `proxy`) | 8080 / 8443 |
 
 ## Quick Start
 
@@ -28,6 +29,15 @@ docker compose -f infra/docker-compose.yml exec backend python -m alembic upgrad
 curl http://localhost:8000/api/v1/health
 curl -s -o /dev/null -w "%{http_code}" http://localhost:5173
 docker compose -f infra/docker-compose.yml exec backend python scripts/demo_seed.py --reset
+```
+
+Optional local TLS profile:
+
+```bash
+docker compose -f infra/docker-compose.yml --profile proxy up -d --build
+curl -k https://localhost:8443/api/v1/health
+curl -k https://localhost:8443/api/v1/health/ready
+curl -k -I https://localhost:8443/
 ```
 
 ## Compose Networking
@@ -54,6 +64,7 @@ CORS failure without changing backend API contracts.
 | `db` | `pg_isready -U postgres -d campus_lost_found` |
 | `backend` | in-container HTTP GET `http://localhost:8000/api/v1/health` |
 | `frontend` | host/browser reachability on `http://localhost:5173` |
+| `reverse-proxy` | optional host/browser reachability on `https://localhost:8443` |
 
 ## Environment Notes
 
@@ -81,7 +92,7 @@ docker compose -f infra/docker-compose.yml down -v
 ## Limitations
 
 - The frontend still runs the Vite dev server, not a hardened production build.
-- Upload persistence is still ephemeral.
+- Uploads persist only as a single-host Docker named volume, not object storage.
 - Local AI remains optional and host-specific.
 - The existing Phase 12C Playwright config still resets the DB to the E2E seed.
   Use the separate Phase 13B compose-smoke config when you need browser proof
