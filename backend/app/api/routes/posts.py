@@ -2,13 +2,14 @@ import logging
 from datetime import datetime
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, status, Query
+from fastapi import APIRouter, Depends, Request, status, Query
 from sqlalchemy import or_, and_, false
 from sqlalchemy.orm import Session, selectinload
 
 from app.api.deps.auth import get_current_user
 from app.core.config import get_settings
 from app.core.errors import ApiException
+from app.core.rate_limit import limiter, rate_limit_exempt, write_rate_limit
 from app.core.security import create_preview_token, hash_preview_state, verify_preview_token
 from app.db.session import get_db
 from app.models.enums import PostStatus, PostType, PostCategory, ReportStatus
@@ -177,7 +178,9 @@ def _ensure_publishable_draft(post: Post | None, current_user: User) -> Post:
 
 
 @router.post("/drafts", response_model=DraftDetailResponse, status_code=status.HTTP_201_CREATED)
+@limiter.limit(write_rate_limit, exempt_when=rate_limit_exempt)
 def create_draft(
+    request: Request,
     payload: DraftCreateRequest,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),

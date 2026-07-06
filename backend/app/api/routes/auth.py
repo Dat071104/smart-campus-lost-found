@@ -1,7 +1,8 @@
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Request, status
 from sqlalchemy.orm import Session
 
 from app.api.deps.auth import get_current_user
+from app.core.rate_limit import limiter, login_rate_limit, rate_limit_exempt
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.auth import (
@@ -23,7 +24,8 @@ def register(payload: UserRegisterRequest, db: Session = Depends(get_db)) -> Aut
 
 
 @router.post("/login", response_model=AuthSessionResponse)
-def login(payload: LoginRequest, db: Session = Depends(get_db)) -> AuthSessionResponse:
+@limiter.limit(login_rate_limit, exempt_when=rate_limit_exempt)
+def login(request: Request, payload: LoginRequest, db: Session = Depends(get_db)) -> AuthSessionResponse:
     user = authenticate_user(db, email=str(payload.email), password=payload.password)
     return build_auth_session(user)
 

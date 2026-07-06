@@ -3,12 +3,13 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps.auth import get_current_user
 from app.core.errors import ApiException
+from app.core.rate_limit import limiter, rate_limit_exempt, write_rate_limit
 from app.db.session import get_db
 from app.models.conversation import Conversation
 from app.models.match import Match
@@ -135,7 +136,9 @@ def get_conversation_messages(
 
 
 @router.post("/{conversation_id}/messages", response_model=MessageResponse, status_code=status.HTTP_201_CREATED)
+@limiter.limit(write_rate_limit, exempt_when=rate_limit_exempt)
 def send_message(
+    request: Request,
     conversation_id: UUID,
     payload: SendMessageRequest,
     db: Session = Depends(get_db),

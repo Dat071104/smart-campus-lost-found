@@ -4,10 +4,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.router import router, versioned_router
 from app.core.config import get_settings
 from app.core.errors import register_error_handlers
+from app.core.rate_limit import limiter
 
 settings = get_settings()
 
 app = FastAPI(title=settings.app_name, debug=settings.debug)
+app.state.limiter = limiter
 register_error_handlers(app)
 
 allowed_origins = settings.allowed_origins_list()

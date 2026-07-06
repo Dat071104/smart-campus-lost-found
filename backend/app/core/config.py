@@ -32,6 +32,12 @@ class Settings(BaseSettings):
     access_token_expire_minutes: int = Field(default=60, alias="ACCESS_TOKEN_EXPIRE_MINUTES")
     allowed_origins: str = Field(default="", alias="ALLOWED_ORIGINS")
 
+    # Phase P3 - rate limiting (env-gated, mirrors ALLOWED_ORIGINS: disabled by
+    # default so dev/compose/test behavior is unchanged; opt in for production).
+    rate_limit_enabled: bool = Field(default=False, alias="RATE_LIMIT_ENABLED")
+    rate_limit_login: str = Field(default="5/minute", alias="RATE_LIMIT_LOGIN")
+    rate_limit_write: str = Field(default="20/minute", alias="RATE_LIMIT_WRITE")
+
     # Phase 09 – image upload
     upload_dir: str = Field(default="uploads", alias="UPLOAD_DIR")
     max_image_size_bytes: int = Field(default=5242880, alias="MAX_IMAGE_SIZE_BYTES")  # 5 MiB
