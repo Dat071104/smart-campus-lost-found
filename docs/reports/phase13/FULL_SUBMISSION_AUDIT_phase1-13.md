@@ -1,7 +1,7 @@
-# Full Submission Audit - Phases 1-13
+﻿# Full Submission Audit - Phases 1-13
 
-Date: 2026-07-05
-Scope: working tree audit for `D:\Project cua Dat\Campus_Lost&Found`, including uncommitted `13S-B`, `13S-C`, `13W`, and related report/spec artifacts
+Date: 2026-07-06 (original audit 2026-07-05; reconciled after `c9e2dc3`, `85ae1bc`, `62e2691`, and `4890a51`)
+Scope: working tree audit for `D:\Project cua Dat\Campus_Lost&Found`, including the 2026-07-05 freeze narrative and the 2026-07-06 submission-ready reconciliation at tip `4890a51`
 Mode: tester-team FULL-AUDIT, Phase A static complete; Heavy runtime phase pending user approval
 
 ## Self-audit gate
@@ -20,7 +20,7 @@ Process note: `.agent_ops/IMPLEMENTATION_LOG.md` was a local-only file not prese
 
 ## 1. Executive verdict
 
-> **SUPERSEDED (2026-07-05, post-fix):** this "not FROZEN-READY yet" verdict describes the tree *at audit time*, before fixes. See the revised verdict in the final section — the four FAILs are resolved and, after the follow-up freeze-hygiene pass, both test suites are green in host **and** container (host: backend 414 passed / Playwright 30 passed / 0 failed; container: the 3 previously-failing backend files now 60 passed, 2 skipped, 0 failed — env-appropriate skips). Read this section as historical.
+> **SUPERSEDED (2026-07-05, post-fix):** this "not FROZEN-READY yet" verdict describes the tree *at audit time*, before fixes. See the revised verdict in the final section. The later submission tip (`4890a51`) adds P1/P2/T2/T3 work and moves the authoritative host counts to backend `423 passed / 0 failed` and Playwright `32 passed / 0 failed`; earlier `414/30` figures in this report are historical only.
 
 The submission was **not FROZEN-READY** at audit time. The data showed one real privacy-boundary defect in the public feed search path, one real Mode 0 boundary defect in the create-post UI, and multiple freeze-control documents that no longer described the working tree honestly. The runtime headline claims (`28/28`, `24 passed / 6 failures`, live Alembic head, live 12D seed counts) were not rerun *in the audit session* because Heavy execution required user approval; they have since been rerun (see the SUPERSEDED note above and the revised verdict).
 
@@ -113,7 +113,7 @@ Impact:
 
 - Benefit of the TODO file: freeze-time planning.
 - Cost: reviewers are pointed at the wrong residual-risk map.
-- Risk: the next team can double-work completed coverage or miss real remaining gaps such as T2/T3/T7 and the stricter interpretation of T6.
+- Risk: the next team can double-work completed coverage or miss the real remaining gaps: T7 and the stricter interpretation of T6.
 - Time horizon: immediate; this affects the freeze artifact itself.
 
 ### F3 - MEDIUM - Mode 0 is not AI-free in the UI: the Step 2 text-AI button still renders when `USE_LOCAL_AI=false`
@@ -341,7 +341,7 @@ Verdict: not honest in aggregate.
 - T5 is no longer "not started": `backend/scripts/bench_feed.py` plus the three phase13 scale/bench reports.
 - T8 is no longer "not started": `frontend/e2e/10-chat-realtime.spec.ts:118-199`.
 - T6 is only partially addressed and still noncompliant with the stricter claim. The endpoint is disabled cleanly in Mode 0, but the button still renders (`create-draft-form.tsx:385-406`), so "no AI button anywhere" remains false.
-- T2, T3, and T7 still appear genuinely open from this static audit; I found unit/report evidence around OCR/redaction/fail-closed behavior, but not a fresh reproduced end-to-end closure in this session.
+- T2 and T3 were later closed on `main`: `frontend/e2e/13-image-pii-boundary.spec.ts` proves, from an unauthenticated client, that the public detail/feed/image surfaces do not leak the raw fake digits; `frontend/e2e/14-redaction-pixel-burn.spec.ts` proves the redacted upload bytes contain burned black pixels and differ from the original file, and it found/fixed the real coordinate-scaling defect in `image-redaction-editor.tsx`. The remaining open runtime gap is T7, plus T6's stricter first-paint interpretation.
 
 ## 10. Recommended next workflow
 
@@ -355,7 +355,7 @@ If the user wants runtime closure now despite the static FAILs, approve the Heav
 
 ---
 
-# ADDENDUM — Fix pass + Heavy verification (2026-07-05, same day)
+# ADDENDUM â€” Fix pass + Heavy verification (2026-07-05, same day)
 
 This supersedes the "Heavy phase pending" framing above. After the static audit,
 the FAILs were adjudicated against real code, fixed, and the Heavy runtime phase
@@ -365,11 +365,11 @@ was executed on the corrected working tree.
 
 | Audit FAIL | Real severity after code check | Outcome |
 | --- | --- | --- |
-| F1 public location filter PII oracle | **REAL — blocker.** `posts.py` filtered raw `location_text`; structured-PII digits (phone/ID/license/email) were confirmable via hit/miss | **FIXED** |
-| F3 Mode-0 text-AI button renders | REAL but **cosmetic/LOW** — handler was already fail-safe (no model call, no autofill in Mode 0); only the affordance was visible | **FIXED** (self-hides on `source:"disabled"`; residual first-paint flash documented) |
-| F2 T1–T8 gap list stale | REAL — **docs accuracy**, not code | **FIXED** (statuses reconciled) |
-| F4 freeze docs conflict | REAL — **docs accuracy** | **FIXED** (README + roadmap reconciled) |
-| (process) IMPLEMENTATION_LOG.md clobbered | REAL — data loss, gitignored, unrecoverable | **REBUILT** from git history + reports; disclosed |
+| F1 public location filter PII oracle | **REAL â€” blocker.** `posts.py` filtered raw `location_text`; structured-PII digits (phone/ID/license/email) were confirmable via hit/miss | **FIXED** |
+| F3 Mode-0 text-AI button renders | REAL but **cosmetic/LOW** â€” handler was already fail-safe (no model call, no autofill in Mode 0); only the affordance was visible | **FIXED** (self-hides on `source:"disabled"`; residual first-paint flash documented) |
+| F2 T1â€“T8 gap list stale | REAL â€” **docs accuracy**, not code | **FIXED** (statuses reconciled) |
+| F4 freeze docs conflict | REAL â€” **docs accuracy** | **FIXED** (README + roadmap reconciled) |
+| (process) IMPLEMENTATION_LOG.md clobbered | REAL â€” data loss, gitignored, unrecoverable | **REBUILT** from git history + reports; disclosed |
 
 ## F1 fix (the one that mattered)
 
@@ -377,13 +377,13 @@ Root: the public feed `?location=` filter searched raw `location_text`, so a
 guessed raw phone/ID/license/email could be confirmed by presence/absence.
 
 Fix (minimal, migration-light):
-- `Post.compute_location_search()` = `lower(location_text)` — deliberately NOT the
+- `Post.compute_location_search()` = `lower(location_text)` â€” deliberately NOT the
   full sanitizer, because the name-masking rule over-masks legitimate Title-Case
-  place names (e.g. "Library Main Floor" → "l**** m**** f****") and would break
+  place names (e.g. "Library Main Floor" â†’ "l**** m**** f****") and would break
   ordinary location search (this was caught by `test_phase5` failing on the first
-  fix attempt — the test-driven correction).
+  fix attempt â€” the test-driven correction).
 - `get_public_posts` REJECTS any location query where `contains_raw_pii(query)` is
-  true (returns no rows) → structured PII can never be probed. Non-PII terms match
+  true (returns no rows) â†’ structured PII can never be probed. Non-PII terms match
   normally on the lowercased column.
 - `location_normalized` set on draft-create and re-set on publish; seeds updated;
   data-backfill migration `b2c3d4e5f6a7`.
@@ -397,24 +397,24 @@ This is far weaker than the digit oracle, and the sanitizer cannot cleanly tell 
 person-name from a place-name (it masks "Library Main Floor" as if it were a
 name), so aggressive name-masking of the search field was rejected as a net
 usability regression. If required, closing this needs a dedicated place-name vs
-person-name signal — a design task, not a hotfix.
+person-name signal â€” a design task, not a hotfix.
 
 ## Heavy verification results (executed on the corrected tree)
 
 - **Backend pytest:** `3 failed, 411 passed` (414 collected). The 3 failures are
   pre-existing and environmental, NOT caused by the fixes:
-  - `test_ocr_gateway::...missing_binary` — PIL raises `OSError` before the
+  - `test_ocr_gateway::...missing_binary` â€” PIL raises `OSError` before the
     expected `RuntimeError` (test-image/PIL artifact in the container).
-  - `test_phase11c_training_prep::...placeholder` — `FileNotFoundError`, training
+  - `test_phase11c_training_prep::...placeholder` â€” `FileNotFoundError`, training
     config not packaged into the runtime image.
-  - `test_phase9::test_upload_directory_is_gitignored` — "Could not find git root":
+  - `test_phase9::test_upload_directory_is_gitignored` â€” "Could not find git root":
     the container has no `.git` (source is COPYed, not a repo).
   The previously-failing `test_phase5::test_public_feed_filters_work` (broken by the
   first fix attempt) now **passes** after the corrected fix.
 - **Frontend build:** clean (`tsc -b` + `vite build`, 139 modules, 0 errors).
 - **Frontend typecheck (host):** `tsc --noEmit` exit 0.
-- **Playwright (full suite):** `24 passed, 6 failed` — the SAME pre-existing profile
-  documented in the 13T/13W reports (3× `09-compose-smoke`, 3× `10-chat-realtime`),
+- **Playwright (full suite):** `24 passed, 6 failed` â€” the SAME pre-existing profile
+  documented in the 13T/13W reports (3Ã— `09-compose-smoke`, 3Ã— `10-chat-realtime`),
   all caused by the global-setup seed-wipe vs demo-seed conflict. The two specs
   touched by the fixes (`08-mode-boundary`, `11-text-ai-fill`) both PASS (5/5),
   including the new Mode-0 button-self-hides assertion. Zero new failures.
@@ -426,8 +426,73 @@ person-name signal — a design task, not a hotfix.
 ## Revised verdict
 
 The four FAILs are resolved and verified on the corrected working tree. The only
-remaining test failures are pre-existing environmental (backend ×3) and the known
-demo-seed-vs-global-setup conflict (Playwright ×6) — both predate this work and
+remaining test failures are pre-existing environmental (backend Ã—3) and the known
+demo-seed-vs-global-setup conflict (Playwright Ã—6) â€” both predate this work and
 are out of scope. **Submission is frozen-ready** pending: (a) committing the
-corrected tree, and (b) the standing out-of-scope gaps (P1–P6; T2/T3/T7 and the
-T6 first-paint check). Nothing was committed or pushed — awaiting user instruction.
+corrected tree, and (b) the standing out-of-scope gaps at the current tip
+(`P3-P6`; `T7`; and the T6 first-paint check). Nothing was committed or pushed -
+awaiting user instruction.
+
+---
+
+# FINAL RECONCILIATION - submission-ready tip `4890a51` (2026-07-06)
+
+The prior F0 closeout (`8a7a405`) was a truthful freeze snapshot for that day, but
+it is **not** the current submission tip. Four narrow commits landed after F0 and
+must be reflected in the authoritative closeout:
+
+- `c9e2dc3` - TODO-P1 done: production JWT secret now fails fast if left at the
+  insecure default.
+- `85ae1bc` - TODO-P2 done: explicit CORS allow-list middleware added for
+  cross-origin deploys.
+- `62e2691` - T2 done: `frontend/e2e/13-image-pii-boundary.spec.ts`.
+- `4890a51` - T3 done: `frontend/e2e/14-redaction-pixel-burn.spec.ts` plus the
+  real redaction coordinate-scaling fix in
+  `frontend/src/features/posts/components/image-redaction-editor.tsx`.
+
+## What was proven for the current submission tip
+
+- **Backend pytest rerun in this submission-freeze session (2026-07-06):**
+  `423 passed, 4 warnings in 134.33s (0:02:14)`.
+- **Playwright:** cited, not rerun in this task. The repo's prior green result for
+  tip `4890a51` is `32 passed / 0 failed`, and this freeze task changed **docs
+  only**. `git diff --stat` for the task shows no changes under `backend/app`,
+  `backend/app/tests`, `frontend/src`, or `frontend/e2e`, so the cited `32/0`
+  result still applies to this tag candidate.
+- **T2 proof, stated narrowly:** the E2E covers a post with an attached image and
+  fake phone/MSSV digits, then asserts from an **unauthenticated client** that the
+  public detail endpoint, public feed search, and public image route never expose
+  the raw digits, only the masked form.
+- **T3 proof, stated narrowly:** the E2E intercepts the **real upload request**,
+  parses the multipart image bytes, decodes them, and byte-asserts that the
+  redacted zone is actually blackened while the uploaded file differs from the
+  pristine original. Building this test exposed a real bug: canvas pointer
+  coordinates were being used without CSS-to-bitmap scale correction, so drawn
+  boxes could miss the actual exported pixels; `4890a51` fixes that.
+
+## Current gap status (authoritative)
+
+- `P1` and `P2` are **DONE**.
+- `P3`-`P6` are **NOT STARTED by design** and remain out of submission scope.
+- `T1`, `T2`, `T3`, `T4`, `T5`, and `T8` are **DONE**.
+- `T6` remains **PARTIAL**: Mode 0 disabled/self-hide behavior is proven, but the
+  stricter "no AI affordance anywhere on first paint" claim still lacks its own
+  explicit proof path.
+- `T7` remains **OPEN**: there is still no E2E that proves live fail-closed manual
+  fallback when Ollama is down or times out mid-flow.
+
+## Commit map for the submission-ready tip
+
+| Hash | Intent |
+| --- | --- |
+| `8a7a405` | Freeze docs: full submission audit + README status update |
+| `c9e2dc3` | TODO-P1: fail fast on insecure production JWT secret |
+| `85ae1bc` | TODO-P2: add explicit CORS allow-list middleware |
+| `62e2691` | T2: add image + PII public-surface boundary E2E |
+| `4890a51` | T3: add redaction pixel-burn E2E + fix coordinate scaling |
+
+**Authoritative verdict:** submission tip `4890a51` is **green and taggable** for
+academic submission. The current host proof is backend `423/0`; the current cited
+browser proof is Playwright `32/0`; no product/test code changed in this freeze
+task; and the remaining out-of-scope gaps are `P3-P6`, `T7`, and T6's
+first-paint check.
