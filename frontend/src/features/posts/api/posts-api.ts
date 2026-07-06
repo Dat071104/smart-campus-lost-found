@@ -423,6 +423,18 @@ export function getImageUrl(imageId: string): string {
   return `${apiBase}/api/v1/images/${imageId}`;
 }
 
+export interface CapabilitiesResponse {
+  text_ai_suggest: boolean;
+  vision_suggest: boolean;
+}
+
+export function fetchCapabilities(authToken: string) {
+  return apiRequest<CapabilitiesResponse>("/api/v1/capabilities", {
+    method: "GET",
+    authToken,
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Phase 13T – Text-AI no-photo fill (single-shot suggest from free text)
 // ---------------------------------------------------------------------------

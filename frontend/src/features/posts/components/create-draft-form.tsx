@@ -1,4 +1,4 @@
-import { useState } from "react";
+﻿import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -8,6 +8,7 @@ import { useAuth } from "../../auth/auth-context";
 import {
   confirmPublish,
   createDraft,
+  fetchCapabilities,
   generatePreview,
   suggestFromText,
   uploadPostImage,
@@ -76,12 +77,9 @@ export function CreateDraftForm() {
   const [publishedPost, setPublishedPost] = useState(false);
   const [selectedImage, setSelectedImage] = useState<File | null>(null);
   const [textAiState, setTextAiState] = useState<"idle" | "loading" | "suggested" | "empty" | "error">("idle");
-  // Mode 0 (USE_LOCAL_AI=false): the endpoint answers `source:"disabled"`. The
-  // first time we learn AI is off we hide the affordance for the session so no AI
-  // button lingers in Mode 0. (A dedicated capabilities endpoint would let us hide
-  // it before first click too — tracked as a production-readiness item, not a
-  // submission blocker; the handler is already fail-safe in Mode 0 regardless.)
-  const [aiAvailable, setAiAvailable] = useState(true);
+  // Fail closed: keep the affordance hidden until capabilities explicitly say
+  // text AI is available for this authenticated session.
+  const [aiAvailable, setAiAvailable] = useState(false);
 
   const {
     register,
@@ -104,6 +102,30 @@ export function CreateDraftForm() {
   });
 
   const formValues = watch();
+
+  useEffect(() => {
+    if (!token) {
+      setAiAvailable(false);
+      return;
+    }
+
+    let isActive = true;
+    setAiAvailable(false);
+
+    void fetchCapabilities(token)
+      .then((capabilities) => {
+        if (!isActive) return;
+        setAiAvailable(capabilities.text_ai_suggest);
+      })
+      .catch(() => {
+        if (!isActive) return;
+        setAiAvailable(false);
+      });
+
+    return () => {
+      isActive = false;
+    };
+  }, [token]);
 
   const getImageUploadErrorMessage = (error: unknown) => {
     const code = (error as { error_code?: string } | null)?.error_code;
