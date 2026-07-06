@@ -6,6 +6,7 @@ import time
 from fastapi import APIRouter, Depends, File, UploadFile
 
 from app.api.deps.auth import get_current_user
+from app.core.ai_availability import ai_features_enabled
 from app.core.config import get_settings
 from app.models.user import User
 from app.schemas.vision import VisionSuggestionResponse
@@ -25,7 +26,7 @@ async def suggest_from_image(
     current_user: User = Depends(get_current_user),
 ) -> VisionSuggestionResponse:
     settings = get_settings()
-    if not settings.use_local_ai or settings.local_ai_mode == "disabled":
+    if not ai_features_enabled(settings):
         return VisionSuggestionResponse(
             ok=False,
             category="",
