@@ -1,11 +1,12 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 INSECURE_DEFAULT_JWT_SECRET_KEY = "change-me-in-local-env-please-use-32-plus"
 PRODUCTION_APP_ENVS = {"production", "prod"}
+SUPPORTED_LOG_LEVELS = {"CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG"}
 
 
 class Settings(BaseSettings):
@@ -38,6 +39,12 @@ class Settings(BaseSettings):
     rate_limit_login: str = Field(default="5/minute", alias="RATE_LIMIT_LOGIN")
     rate_limit_write: str = Field(default="20/minute", alias="RATE_LIMIT_WRITE")
 
+    # Phase P5 - structured logging (request logging remains disabled by default
+    # so dev/compose/test behavior is unchanged until production opts in).
+    log_level: str = Field(default="INFO", alias="LOG_LEVEL")
+    log_format: Literal["plain", "json"] = Field(default="plain", alias="LOG_FORMAT")
+    log_requests_enabled: bool = Field(default=False, alias="LOG_REQUESTS_ENABLED")
+
     # Phase 09 – image upload
     upload_dir: str = Field(default="uploads", alias="UPLOAD_DIR")
     max_image_size_bytes: int = Field(default=5242880, alias="MAX_IMAGE_SIZE_BYTES")  # 5 MiB
@@ -69,6 +76,15 @@ class Settings(BaseSettings):
                 f"'{self.app_env}'; refusing to start with the insecure default."
             )
         return self
+
+    @field_validator("log_level", mode="before")
+    @classmethod
+    def _normalize_log_level(cls, value: str) -> str:
+        normalized = str(value).strip().upper()
+        if normalized not in SUPPORTED_LOG_LEVELS:
+            allowed = ", ".join(sorted(SUPPORTED_LOG_LEVELS))
+            raise ValueError(f"LOG_LEVEL must be one of: {allowed}")
+        return normalized
 
     def allowed_origins_list(self) -> list[str]:
         return [origin.strip() for origin in self.allowed_origins.split(",") if origin.strip()]
