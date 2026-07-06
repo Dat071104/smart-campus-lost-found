@@ -92,6 +92,19 @@ test.describe("Reverse-proxy transport contract", () => {
     expect(permissionsPolicy).toContain("microphone=()");
     expect(permissionsPolicy).toContain("geolocation=()");
 
+    // Content-Security-Policy: added by security review (2026-07-06).
+    // Must be present; exact value is pinned in the Caddyfile.
+    const csp = headers["content-security-policy"] || "";
+    expect(csp).toContain("default-src 'self'");
+    expect(csp).toContain("script-src");
+    expect(csp).toContain("style-src");
+    expect(csp).toContain("img-src");
+    expect(csp).toContain("connect-src");
+    expect(csp).toContain("object-src 'none'");
+    expect(csp).toContain("base-uri 'self'");
+    expect(csp).toContain("form-action 'self'");
+    expect(csp).toContain("frame-ancestors 'none'");
+
     await ctx.dispose();
   });
 
