@@ -86,7 +86,8 @@ source of truth for public-safe content.
 - Private field absence from public responses is verified at the API schema
   level, but perfect semantic stripping of every possible private-marker string
   inside `description_public` is not independently proven.
-- Image upload privacy is enforced by scope gates, not pixel-level redaction.
-  OCR/image redaction is not implemented.
+- Image upload privacy is enforced by scope gates plus the manual redaction
+  editor. Local OCR is integrated for text extraction, but automated pixel
+  redaction / mask suggestion is not implemented.
 - Backend pytest targets mutate the demo database. After running tests,
   reseed before any privacy-sensitive demo.

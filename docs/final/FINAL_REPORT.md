@@ -107,9 +107,9 @@ Detailed in `DEPLOYMENT_APPENDIX.md`:
 
 ### Excluded from This Submission
 
-- Production deployment (nginx, SSL, reverse proxy, log rotation).
+- Production frontend static build with stricter CSP (current proxy profile uses Vite dev-server with `unsafe-inline`/`unsafe-eval`; Caddy reverse proxy + local TLS are available but demo-grade).
 - AI rewrite, title suggestion, or soft-PII detection in runtime.
-- OCR, image redaction, or Lite Vision.
+- Automated pixel redaction, AI auto-redaction, or true pixel-vision (manual image redaction editor + local Tesseract OCR are integrated; automated mask suggestion is Future/R&D).
 - AI moderation, AI matching authority, or AI safety decisions.
 - Push notifications, native mobile apps.
 - Expiry automation.

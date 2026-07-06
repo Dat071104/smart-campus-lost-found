@@ -172,10 +172,12 @@ docker compose -f infra/docker-compose.yml exec backend python scripts/demo_seed
 
 ## Limitation Notes for Demo Presenters
 
-- Mode 1 (AI category suggestion) has **no frontend UI indicator**. Do not
-  navigate to a Mode 1 control panel in the browser — it does not exist.
-- If you want to demonstrate AI category suggestion, use the backend API
-  directly with `USE_LOCAL_AI=true` and `LOCAL_AI_MODE=local_demo`, and refer to
-  `docs/demo/AI_MODE_DEMO_SCRIPT.md` for the backend-supported flow.
+- Mode 1 (AI category suggestion) has a capability-gated text-AI suggest
+  affordance in the create-draft form. It is hidden by default in Mode 0 and
+  appears only after `/capabilities` reports `text_ai_suggest=true`.
+- There is no provider/model control panel in the browser. If you demonstrate
+  the local-AI flow, run with `USE_LOCAL_AI=true` and `LOCAL_AI_MODE=local_demo`,
+  then use the create-draft text suggestion path or refer to
+  `docs/demo/AI_MODE_DEMO_SCRIPT.md` for the API-level flow.
 - The frontend runs the Vite dev server, not a hardened production build.
 - If you run backend tests before a demo, reseed the database afterward.

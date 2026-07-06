@@ -119,6 +119,6 @@ docker compose -f infra/docker-compose.yml exec backend python scripts/demo_seed
 
 - Frontend runs Vite dev server, not a hardened production build.
 - Upload persistence is ephemeral (no host volume mount).
-- No reverse proxy (nginx/Caddy), SSL/TLS, or log rotation.
+- A reverse proxy + local TLS (Caddy, self-signed cert, HTTP→HTTPS redirect, CSP headers) is available via the Compose `proxy` profile (`docker compose --profile proxy up`). The default profile runs without it for simplified demo startup.
 - Playwright E2E runs against host browser, not in Docker.
 - Local AI (Mode 1) requires a separately running Ollama instance on the host.

@@ -45,7 +45,7 @@ Use this checklist to verify completeness before submission.
 - [ ] Local AI demo (Mode 1) is category suggestion only — documented
 - [ ] No AI moderation, matching authority, or safety decisions claimed
 - [ ] AI title/rewrite/soft-PII are documented as deferred
-- [ ] No vision/OCR/Lite Vision claimed
+- [ ] Vision/OCR claims are accurate: local OCR (Tesseract) + manual image redaction editor only; no automated pixel redaction or true pixel-vision claimed
 - [ ] AI evidence appendix distinguishes included/excluded/future
 
 ## Security & Privacy
@@ -53,7 +53,7 @@ Use this checklist to verify completeness before submission.
 - [ ] 10 privacy boundaries verified by Phase 12B tests
 - [ ] Public API responses do not leak private fields
 - [ ] Auth/role guards verified
-- [ ] Limitations documented (no semantic-strip proof, no OCR/redaction)
+- [ ] Limitations documented (no semantic-strip proof, no automated pixel redaction)
 
 ## Final Docs
 

@@ -12,7 +12,7 @@ They are organized by severity and context.
 | Limitation | Impact | Mitigation |
 |-----------|--------|-----------|
 | Frontend runs Vite dev server | Not performance-optimized; no code minification in dev mode | Acceptable for demo; production path deferred |
-| No reverse proxy (nginx/Caddy) | No SSL/TLS, no load balancing, no static file serving | Out of MVP scope; documented |
+| Reverse proxy + local TLS available via Compose `proxy` profile (Caddy, self-signed cert, CSP) | Dev-server topology: Vite HMR requires `unsafe-inline`/`unsafe-eval` in CSP script-src; not a production static-build CSP | Acceptable for demo; stricter CSP requires a production frontend build (future work) |
 | No persistent upload volume | Uploads lost on container recreate | Documented; production would mount a host volume |
 | Local AI depends on host Ollama | Mode 1 requires a separately running service | Mode 0 is the default; Mode 1 is demo-only |
 
@@ -21,7 +21,7 @@ They are organized by severity and context.
 | Limitation | Impact | Mitigation |
 |-----------|--------|-----------|
 | Private fields absent from public API, but `description_public` content is not semantically audited for every possible private-marker string | A motivated user could embed PII in a masked field | Rule-based sanitizer is authoritative; the app clearly marks public/private boundary |
-| No image pixel redaction or OCR | Images marked "public" could contain readable text | Privacy scope gates enforce ask-user confirmation before marking an image public |
+| Manual image redaction editor + local OCR (Tesseract) exist; no automated pixel redaction or true pixel-vision | Images marked "public" could still contain readable text if the user does not manually redact | Privacy scope gates enforce ask-user confirmation before marking an image public; manual redaction editor (user-drawn masks) available in create-draft form |
 | No soft-PII detection in runtime | Some edge expressions might not match regex rules | 78 sanitizer tests cover known patterns; rule set is extensible |
 
 ### Browser / E2E
@@ -36,16 +36,16 @@ They are organized by severity and context.
 
 | Limitation | Impact | Mitigation |
 |-----------|--------|-----------|
-| Mode 1 (category suggestion) has no frontend UI | No browser-visible AI indicator exists | Mode 1 is backend-only; documented in AI appendix |
+| Mode 1 text-AI suggest affordance is capability-gated and fail-closed | AI button is hidden if `/capabilities` returns `text_ai_suggest=false` or the request fails; no AI indicator visible in Mode 0 | Capability check runs on mount; button is hidden by default (fail-closed) and shown only after explicit server confirmation |
 | AI title/rewrite/soft-PII evaluated but not runtime-approved | These features are deferred | Manual review found quality and retention blockers; documented in AI appendix |
-| No vision/OCR/Lite Vision | Image-based item identification is not available | Future work candidate (Phase 13V) |
+| Local OCR (Tesseract) is integrated for text extraction; no true pixel-vision or AI auto-redaction | Image-based item identification is OCR-only (text from typed cards/labels); no pixel-level scene understanding | Manual redaction editor available; automated mask suggestion (M2 semi-auto) is Future/R&D |
 
 ### Tests
 
 | Limitation | Impact | Mitigation |
 |-----------|--------|-----------|
 | Backend pytest targets mutate the demo database | Demo state is lost after running tests | Reseed with `demo_seed.py --reset` after pytest |
-| Pre-existing `test_phase11.py` failures | 6 failures in Local AI evaluation workstream | Confirmed unrelated to runtime behavior; not claimed fixed |
+| `test_phase11*` evaluation suite | 129 tests, all passing (verified 2026-07-06) | Evaluation workstream is complete; no pre-existing failures remain |
 
 ---
 
@@ -53,11 +53,11 @@ They are organized by severity and context.
 
 | Feature | Reason for Deferral | Status |
 |---------|-------------------|--------|
-| Production deployment (nginx, SSL) | Out of MVP scope | Future work |
+| Production frontend build + stricter CSP (drop unsafe-inline/eval) | Dev-server topology with proxy profile is demo-grade; production static build not yet implemented | Future work (M3.5) |
 | AI title suggestion | Manual review quality blockers (D0.6) | Deferred |
 | AI public rewrite | Manual review quality blockers (D0.6) | Deferred |
 | AI soft-PII detection | Manual review retention/blocked items (D0.6) | Deferred |
-| Lite Vision / OCR / image redaction | Out of current scope | Future work (Phase 13V) |
+| Automated image redaction (M2 semi-auto mask suggestion) + true pixel-vision | Out of current scope; manual redaction editor + local OCR are already integrated | Future/R&D (gated phase after M3.4) |
 | Push notifications | Out of MVP scope | Future work |
 | Expiry / extension automation | Deferred until schema supports it | Future work |
 | Full dual-confirmation browser E2E | Covered by Phase 8 API tests | Future E2E candidate |
