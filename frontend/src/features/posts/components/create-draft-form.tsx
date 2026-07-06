@@ -10,9 +10,11 @@ import {
   createDraft,
   fetchCapabilities,
   generatePreview,
+  suggestFromImage,
   suggestFromText,
   uploadPostImage,
 } from "../api/posts-api";
+import { MatchAlertModal } from "../../../components/match-alert-modal";
 import { ImageRedactionEditor } from "./image-redaction-editor";
 import type {
   DraftCreateRequest,
@@ -80,6 +82,10 @@ export function CreateDraftForm() {
   // Fail closed: keep the affordance hidden until capabilities explicitly say
   // text AI is available for this authenticated session.
   const [aiAvailable, setAiAvailable] = useState(false);
+  const [visionAiState, setVisionAiState] = useState<"idle" | "loading" | "suggested" | "error">("idle");
+  // Fail closed: same gating pattern as text AI, keyed off vision_suggest.
+  const [visionAvailable, setVisionAvailable] = useState(false);
+  const [showMatchReassurance, setShowMatchReassurance] = useState(false);
 
   const {
     register,
@@ -116,10 +122,12 @@ export function CreateDraftForm() {
       .then((capabilities) => {
         if (!isActive) return;
         setAiAvailable(capabilities.text_ai_suggest);
+        setVisionAvailable(capabilities.vision_suggest);
       })
       .catch(() => {
         if (!isActive) return;
         setAiAvailable(false);
+        setVisionAvailable(false);
       });
 
     return () => {
@@ -138,10 +146,12 @@ export function CreateDraftForm() {
   const handleRedactedFile = (file: File) => {
     setServerError(null);
     setSelectedImage(file);
+    setVisionAiState("idle");
   };
 
   const handleRemoveImage = () => {
     setSelectedImage(null);
+    setVisionAiState("idle");
   };
 
   const handleSuggestFromText = async () => {
@@ -176,6 +186,33 @@ export function CreateDraftForm() {
     }
   };
 
+  const handleSuggestFromImage = async () => {
+    if (!token || !selectedImage) return;
+    setVisionAiState("loading");
+    try {
+      const result = await suggestFromImage(selectedImage, token);
+      if (result.source === "disabled") {
+        // AI is off (Mode 0): hide the button for the rest of this session.
+        setVisionAvailable(false);
+        setVisionAiState("idle");
+        return;
+      }
+      if (!result.ok) {
+        setVisionAiState("error");
+        return;
+      }
+      if (result.category) {
+        setValue("category", result.category as DraftFormValues["category"], { shouldValidate: true });
+      }
+      if (result.description) {
+        setValue("description", result.description, { shouldValidate: true });
+      }
+      setVisionAiState("suggested");
+    } catch {
+      setVisionAiState("error");
+    }
+  };
+
   if (!token) {
     return (
       <div className="rounded-2xl border border-line bg-panel p-6 text-center">
@@ -198,6 +235,7 @@ export function CreateDraftForm() {
     try {
       await confirmPublish(previewData.id, previewToken, token);
       setPublishedPost(true);
+      setShowMatchReassurance(true);
     } catch (error) {
       setServerError(getAuthMessageKey(error, "errors.request_failed"));
     } finally {
@@ -214,6 +252,14 @@ export function CreateDraftForm() {
       <div className="space-y-4 rounded-2xl border border-line bg-panel p-6 text-center">
         <h2 className="text-xl font-bold text-green-700">{t("createPost.publishSuccess.title")}</h2>
         <p className="text-sm text-ink/70">{t("createPost.publishSuccess.message")}</p>
+        {showMatchReassurance && (
+          <MatchAlertModal
+            title={t("createPost.publishSuccess.matchReassurance.title")}
+            message={t("createPost.publishSuccess.matchReassurance.message")}
+            primaryLabel={t("createPost.publishSuccess.matchReassurance.dismiss")}
+            onPrimary={() => setShowMatchReassurance(false)}
+          />
+        )}
       </div>
     );
   }
@@ -474,6 +520,27 @@ export function CreateDraftForm() {
               onCancel={handleRemoveImage}
               initialImage={selectedImage}
             />
+
+            {selectedImage && visionAvailable && (
+              <div className="space-y-1.5">
+                <button
+                  type="button"
+                  onClick={handleSuggestFromImage}
+                  disabled={visionAiState === "loading"}
+                  className="rounded-full border border-accent/40 bg-accentSoft px-3.5 py-1.5 text-xs font-semibold text-accent transition-colors hover:bg-accent/10 disabled:opacity-50"
+                >
+                  {visionAiState === "loading"
+                    ? t("createPost.step2.visionAi.loading")
+                    : t("createPost.step2.visionAi.suggestButton")}
+                </button>
+                {visionAiState === "suggested" && (
+                  <p className="text-xs font-medium text-accent">{t("createPost.step2.visionAi.badge")}</p>
+                )}
+                {visionAiState === "error" && (
+                  <p className="text-xs text-red-600">{t("createPost.step2.visionAi.errorNote")}</p>
+                )}
+              </div>
+            )}
           </fieldset>
         )}
 

@@ -455,3 +455,22 @@ export function suggestFromText(description: string, authToken: string) {
     body: JSON.stringify({ description }),
   });
 }
+
+// ---------------------------------------------------------------------------
+// Phase 13V-F – Vision suggest (image -> category/description autofill)
+// ---------------------------------------------------------------------------
+
+export interface VisionSuggestionResponse {
+  ok: boolean;
+  category: string;
+  description: string;
+  source: "ai" | "fallback" | "disabled";
+  reason: string;
+  latency_ms: number | null;
+}
+
+export function suggestFromImage(file: File, authToken: string) {
+  const formData = new FormData();
+  formData.append("file", file);
+  return apiUpload<VisionSuggestionResponse>("/api/v1/vision/suggest", formData, authToken);
+}

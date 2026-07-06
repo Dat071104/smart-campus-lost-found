@@ -134,6 +134,12 @@
         "disabledNote": "AI suggestions are turned off in this deployment.",
         "emptyNote": "Write a description first, then tap Suggest.",
         "errorNote": "Could not get a suggestion right now. You can still fill the form manually."
+      },
+      "visionAi": {
+        "suggestButton": "✨ Suggest from photo",
+        "loading": "Analyzing your photo...",
+        "badge": "AI suggested from photo — please check",
+        "errorNote": "Could not get a suggestion from this photo right now. You can still fill the form manually."
       }
     },
     "step3": {
@@ -171,7 +177,12 @@
     },
     "publishSuccess": {
       "title": "Post Published!",
-      "message": "Your post has been successfully published and is now active on the system."
+      "message": "Your post has been successfully published and is now active on the system.",
+      "matchReassurance": {
+        "title": "We'll keep watching for you",
+        "message": "We will try and notify you when this item is matched with a lost/found report — the system automatically scans for candidates and alerts you as soon as one is found. Keep an eye on Notifications.",
+        "dismiss": "Got it"
+      }
     },
     "authRequired": {
       "title": "Login required",
@@ -249,6 +260,13 @@
     "confirmation_submitted": {
       "title": "New Confirmation",
       "message": "Your connection partner has submitted a confirmation."
+    },
+    "matchFoundPopup": {
+      "title": "We found a possible match!",
+      "message": "We found an item that may match yours ({{score}}% match). Please check Notifications — we already combined all the details that may relate to your requirements.",
+      "messageNoScore": "We found an item that may match yours. Please check Notifications — we already combined all the details that may relate to your requirements.",
+      "cta": "Check notifications",
+      "dismiss": "Later"
     }
   },
   "chat": {

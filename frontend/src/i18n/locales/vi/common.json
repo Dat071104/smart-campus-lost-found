@@ -134,6 +134,12 @@
         "disabledNote": "Tính năng gợi ý AI đang tắt trên bản triển khai này.",
         "emptyNote": "Hãy nhập mô tả trước, sau đó nhấn Gợi ý.",
         "errorNote": "Không thể lấy gợi ý lúc này. Bạn vẫn có thể điền form thủ công."
+      },
+      "visionAi": {
+        "suggestButton": "✨ Gợi ý từ ảnh",
+        "loading": "Đang phân tích ảnh của bạn...",
+        "badge": "AI gợi ý từ ảnh — vui lòng kiểm tra lại",
+        "errorNote": "Không thể lấy gợi ý từ ảnh lúc này. Bạn vẫn có thể điền form thủ công."
       }
     },
     "step3": {
@@ -171,7 +177,12 @@
     },
     "publishSuccess": {
       "title": "Đăng tin thành công!",
-      "message": "Bài đăng của bạn đã được duyệt và hoạt động công khai trên hệ thống."
+      "message": "Bài đăng của bạn đã được duyệt và hoạt động công khai trên hệ thống.",
+      "matchReassurance": {
+        "title": "Chúng tôi sẽ theo dõi giúp bạn",
+        "message": "Hệ thống sẽ tự động quét và báo cho bạn ngay khi tìm thấy đồ vật có khả năng trùng khớp. Hãy để ý mục Thông báo.",
+        "dismiss": "Đã hiểu"
+      }
     },
     "authRequired": {
       "title": "Cần đăng nhập",
@@ -249,6 +260,13 @@
     "confirmation_submitted": {
       "title": "Xác nhận mới",
       "message": "Đối tác kết nối đã gửi một xác nhận mới."
+    },
+    "matchFoundPopup": {
+      "title": "Đã tìm thấy khả năng trùng khớp!",
+      "message": "Chúng tôi đã tìm thấy một đồ vật có khả năng trùng khớp với bạn ({{score}}%). Vui lòng kiểm tra mục Thông báo — chúng tôi đã gom sẵn mọi thông tin liên quan đến yêu cầu của bạn.",
+      "messageNoScore": "Chúng tôi đã tìm thấy một đồ vật có khả năng trùng khớp với bạn. Vui lòng kiểm tra mục Thông báo — chúng tôi đã gom sẵn mọi thông tin liên quan đến yêu cầu của bạn.",
+      "cta": "Xem thông báo",
+      "dismiss": "Để sau"
     }
   },
   "chat": {

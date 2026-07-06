@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { BottomNav } from "../components/bottom-nav";
 import { LanguageSwitcher } from "../components/language-switcher";
+import { MatchFoundWatcher } from "../components/match-found-watcher";
 
 export function LayoutShell() {
   const { t } = useTranslation();
@@ -27,6 +28,7 @@ export function LayoutShell() {
       </main>
 
       <BottomNav />
+      <MatchFoundWatcher />
     </div>
   );
 }
