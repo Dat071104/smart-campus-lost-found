@@ -30,6 +30,13 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       LOG_FORMAT: ${LOG_FORMAT:-plain}
       LOG_REQUESTS_ENABLED: ${LOG_REQUESTS_ENABLED:-false}
+      USE_LOCAL_AI: ${USE_LOCAL_AI:-false}
+      LOCAL_AI_MODE: ${LOCAL_AI_MODE:-disabled}
+      LOCAL_AI_PROVIDER: ${LOCAL_AI_PROVIDER:-ollama}
+      LOCAL_AI_MODEL: ${LOCAL_AI_MODEL:-gemma3:4b}
+      LOCAL_AI_TIMEOUT: ${LOCAL_AI_TIMEOUT:-12.0}
+      LOCAL_AI_URL: ${LOCAL_AI_URL:-http://host.docker.internal:11434}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request, sys; urllib.request.urlopen('http://localhost:8000/api/v1/health'); sys.exit(0)"]
       interval: 15s

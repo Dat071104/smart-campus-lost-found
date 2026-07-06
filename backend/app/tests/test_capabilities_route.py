@@ -5,11 +5,11 @@ from types import SimpleNamespace
 import pytest
 
 
-def _settings(*, use_local_ai: bool = True, mode: str = "local_demo") -> SimpleNamespace:
+def _settings(*, use_local_ai: bool = True, mode: str = "local_demo", provider: str = "ollama") -> SimpleNamespace:
     return SimpleNamespace(
         use_local_ai=use_local_ai,
         local_ai_mode=mode,
-        local_ai_provider="ollama",
+        local_ai_provider=provider,
         local_ai_model="gemma3:4b",
         local_ai_timeout_ms=12000,
         local_ai_model_path="C:/private-models/strict-t6.gguf",
@@ -104,3 +104,22 @@ def test_capabilities_requires_authentication(client):
     response = client.get("/api/v1/capabilities")
 
     assert response.status_code in (401, 403)
+
+
+def test_capabilities_stays_boolean_only_and_provider_agnostic_with_deepseek(
+    client, auth_headers, monkeypatch
+):
+    _patch_ai_settings(
+        monkeypatch, _settings(use_local_ai=True, mode="internal_server", provider="deepseek")
+    )
+
+    response = client.get("/api/v1/capabilities", headers=auth_headers)
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "text_ai_suggest": True,
+        "vision_suggest": True,
+    }
+    assert set(response.json().keys()) == {"text_ai_suggest", "vision_suggest"}
+    for forbidden_key in ("deepseek", "local_ai_model", "local_ai_url", "local_ai_provider", "local_ai_model_path"):
+        assert forbidden_key not in response.text

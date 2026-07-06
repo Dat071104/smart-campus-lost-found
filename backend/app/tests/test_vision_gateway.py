@@ -330,3 +330,27 @@ def test_default_client_fails_closed_for_unknown_provider():
     assert result["ok"] is False
     assert result["source"] == "fallback"
     assert result["reason"] == "fallback_ai_error"
+
+
+def test_default_client_refuses_to_send_image_bytes_to_deepseek(monkeypatch):
+    calls = {"count": 0}
+
+    def _fake_post(*args, **kwargs):
+        calls["count"] += 1
+        raise AssertionError("must never send image bytes to DeepSeek")
+
+    monkeypatch.setattr("app.services.ai_provider.httpx.post", _fake_post)
+    monkeypatch.setattr(
+        "app.services.ai_provider.get_settings",
+        lambda: SimpleNamespace(deepseek_api_key="sk-test-key", ai_egress_allowed_hosts="api.deepseek.com"),
+    )
+
+    result = suggest_vision_autofill(
+        VisionSuggestionRequest(image_bytes=b"real-image-bytes"),
+        settings=_settings(provider="deepseek"),
+    )
+
+    assert result["ok"] is False
+    assert result["source"] == "fallback"
+    assert result["reason"] == "fallback_ai_error"
+    assert calls["count"] == 0

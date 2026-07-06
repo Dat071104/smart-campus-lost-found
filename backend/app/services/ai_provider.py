@@ -2,8 +2,11 @@ from __future__ import annotations
 
 import base64
 from typing import Literal, Protocol
+from urllib.parse import urlsplit
 
 import httpx
+
+from app.core.config import get_settings
 
 LocalAIMode = Literal["disabled", "local_demo", "internal_server"]
 
@@ -76,7 +79,74 @@ class OllamaProvider:
         return raw_output
 
 
-_PROVIDERS: dict[str, ProviderClient] = {"ollama": OllamaProvider()}
+class DeepSeekProvider:
+    """Wraps DeepSeek's OpenAI-compatible `/chat/completions` HTTP contract.
+
+    Text-only: DeepSeek's hosted API has no vision endpoint, and pixel egress to
+    a third party is forbidden by design (see `.agent_ops/mode3_host_api/CONTEXT.md`
+    §2-3), so any `image_bytes` payload is refused outright before any other check.
+    """
+
+    def generate(
+        self,
+        *,
+        prompt: str,
+        timeout_ms: int,
+        mode: LocalAIMode,
+        model: str,
+        model_path: str | None,
+        url: str,
+        image_bytes: bytes | None = None,
+    ) -> str:
+        if image_bytes is not None:
+            raise RuntimeError("DeepSeekProvider does not accept image input.")
+
+        settings = get_settings()
+        api_key = settings.deepseek_api_key
+        if not api_key:
+            raise RuntimeError("DeepSeek API key is not configured.")
+
+        host = urlsplit(url).hostname
+        if host is None or host.lower() not in _parse_allowed_hosts(settings.ai_egress_allowed_hosts):
+            raise RuntimeError("DeepSeek egress host is not in the configured allowlist.")
+
+        # LOCAL_AI_MODEL_PATH is config-only in this task, mirroring OllamaProvider.
+        _ = (mode, model_path)
+
+        payload: dict[str, object] = {
+            "model": model,
+            "messages": [{"role": "user", "content": prompt}],
+            "stream": False,
+            "temperature": 0.0,
+            "response_format": {"type": "json_object"},
+        }
+
+        response = httpx.post(
+            f"{url.rstrip('/')}/chat/completions",
+            json=payload,
+            headers={"Authorization": f"Bearer {api_key}"},
+            timeout=timeout_ms / 1000.0,
+        )
+        response.raise_for_status()
+        data = response.json()
+        choices = data.get("choices")
+        if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+            raise RuntimeError("DeepSeek response missing 'choices'.")
+        message = choices[0].get("message")
+        content = message.get("content") if isinstance(message, dict) else None
+        if not isinstance(content, str):
+            raise RuntimeError("DeepSeek response missing string message content.")
+        return content
+
+
+def _parse_allowed_hosts(raw: str) -> set[str]:
+    return {host.strip().lower() for host in raw.split(",") if host.strip()}
+
+
+_PROVIDERS: dict[str, ProviderClient] = {
+    "ollama": OllamaProvider(),
+    "deepseek": DeepSeekProvider(),
+}
 
 
 def get_provider_client(provider_name: str) -> ProviderClient:

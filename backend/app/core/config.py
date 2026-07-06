@@ -65,6 +65,12 @@ class Settings(BaseSettings):
     local_ai_model_path: str | None = Field(default=None, alias="LOCAL_AI_MODEL_PATH")
     local_ai_url: str = Field(default="http://localhost:11434", alias="LOCAL_AI_URL")
 
+    # Phase M3.2 - DeepSeek provider (key is env/secret only; never given a default value)
+    deepseek_api_key: str | None = Field(default=None, alias="DEEPSEEK_API_KEY")
+    ai_egress_allowed_hosts: str = Field(
+        default="api.deepseek.com", alias="AI_EGRESS_ALLOWED_HOSTS"
+    )
+
     @model_validator(mode="after")
     def _fail_fast_on_insecure_production_secret(self) -> "Settings":
         if (

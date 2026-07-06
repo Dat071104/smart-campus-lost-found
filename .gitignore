@@ -226,6 +226,7 @@ __marimo__/
 !/.env.example
 !/backend/.env.example
 !/frontend/.env.example
+!/infra/.env.example
 node_modules/
 uploads/
 storage/

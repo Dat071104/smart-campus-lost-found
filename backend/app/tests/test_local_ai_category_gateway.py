@@ -22,7 +22,13 @@ class FakeClient:
         return self.response
 
 
-def _settings(*, use_local_ai: bool = True, mode: str = "local_demo", provider: str = "ollama") -> SimpleNamespace:
+def _settings(
+    *,
+    use_local_ai: bool = True,
+    mode: str = "local_demo",
+    provider: str = "ollama",
+    url: str = "http://localhost:11434",
+) -> SimpleNamespace:
     return SimpleNamespace(
         use_local_ai=use_local_ai,
         local_ai_mode=mode,
@@ -30,7 +36,18 @@ def _settings(*, use_local_ai: bool = True, mode: str = "local_demo", provider: 
         local_ai_model="gemma3:4b",
         local_ai_timeout_ms=12000,
         local_ai_model_path=None,
-        local_ai_url="http://localhost:11434",
+        local_ai_url=url,
+    )
+
+
+def _deepseek_provider_settings(*, api_key: str | None = "sk-test-key", allowed_hosts: str = "api.deepseek.com") -> SimpleNamespace:
+    return SimpleNamespace(deepseek_api_key=api_key, ai_egress_allowed_hosts=allowed_hosts)
+
+
+def _patch_deepseek_post(monkeypatch, fake_post) -> None:
+    monkeypatch.setattr("app.services.ai_provider.httpx.post", fake_post)
+    monkeypatch.setattr(
+        "app.services.ai_provider.get_settings", lambda: _deepseek_provider_settings()
     )
 
 
@@ -213,3 +230,238 @@ def test_default_client_fails_closed_for_unknown_provider():
     assert result["category"] is None
     assert result["source"] == "fallback"
     assert result["reason"] == "fallback_ai_error"
+
+
+def test_default_client_routes_through_configured_deepseek_provider(monkeypatch):
+    captured: dict[str, object] = {}
+
+    def _fake_post(url: str, *, json: dict[str, object], headers: dict[str, str], timeout: float):
+        captured["url"] = url
+        captured["json"] = json
+        captured["headers"] = headers
+        return SimpleNamespace(
+            raise_for_status=lambda: None,
+            json=lambda: {"choices": [{"message": {"content": '{"category":"wallet"}'}}]},
+        )
+
+    _patch_deepseek_post(monkeypatch, _fake_post)
+
+    result = suggest_category_ai(
+        CategorySuggestionRequest(sanitized_text="Found a wallet near the library."),
+        settings=_settings(provider="deepseek", url="https://api.deepseek.com"),
+    )
+
+    assert result["ok"] is True
+    assert result["category"] == "wallet"
+    assert captured["url"] == "https://api.deepseek.com/chat/completions"
+    assert captured["headers"] == {"Authorization": "Bearer sk-test-key"}
+    assert "images" not in captured["json"]
+
+
+def test_deepseek_timeout_falls_back_through_gateway(monkeypatch):
+    def _fake_post(url: str, *, json: dict[str, object], headers: dict[str, str], timeout: float):
+        raise httpx.TimeoutException("timed out")
+
+    _patch_deepseek_post(monkeypatch, _fake_post)
+
+    result = suggest_category_ai(
+        CategorySuggestionRequest(sanitized_text="Found keys at the gate."),
+        settings=_settings(provider="deepseek", url="https://api.deepseek.com"),
+    )
+
+    assert result["ok"] is False
+    assert result["source"] == "fallback"
+    assert result["reason"] == "fallback_timeout"
+
+
+def test_deepseek_5xx_falls_back_through_gateway(monkeypatch):
+    request = httpx.Request("POST", "https://api.deepseek.com/chat/completions")
+    response = httpx.Response(500, request=request)
+    _patch_deepseek_post(monkeypatch, lambda *a, **k: response)
+
+    result = suggest_category_ai(
+        CategorySuggestionRequest(sanitized_text="Found keys at the gate."),
+        settings=_settings(provider="deepseek", url="https://api.deepseek.com"),
+    )
+
+    assert result["ok"] is False
+    assert result["source"] == "fallback"
+    assert result["reason"] == "fallback_ai_error"
+
+
+def test_deepseek_429_falls_back_through_gateway(monkeypatch):
+    request = httpx.Request("POST", "https://api.deepseek.com/chat/completions")
+    response = httpx.Response(429, request=request)
+    _patch_deepseek_post(monkeypatch, lambda *a, **k: response)
+
+    result = suggest_category_ai(
+        CategorySuggestionRequest(sanitized_text="Found keys at the gate."),
+        settings=_settings(provider="deepseek", url="https://api.deepseek.com"),
+    )
+
+    assert result["ok"] is False
+    assert result["source"] == "fallback"
+    assert result["reason"] == "fallback_ai_error"
+
+
+def test_deepseek_malformed_response_falls_back_through_gateway(monkeypatch):
+    _patch_deepseek_post(
+        monkeypatch,
+        lambda *a, **k: SimpleNamespace(raise_for_status=lambda: None, json=lambda: {"unexpected": "shape"}),
+    )
+
+    result = suggest_category_ai(
+        CategorySuggestionRequest(sanitized_text="Lost my phone near the stadium."),
+        settings=_settings(provider="deepseek", url="https://api.deepseek.com"),
+    )
+
+    assert result["ok"] is False
+    assert result["source"] == "fallback"
+    assert result["reason"] == "fallback_ai_error"
+
+
+def test_deepseek_raw_pii_in_output_falls_back_through_gateway(monkeypatch):
+    _patch_deepseek_post(
+        monkeypatch,
+        lambda *a, **k: SimpleNamespace(
+            raise_for_status=lambda: None,
+            json=lambda: {
+                "choices": [
+                    {"message": {"content": '{"category":"wallet","note":"call 0938123432"}'}}
+                ]
+            },
+        ),
+    )
+
+    result = suggest_category_ai(
+        CategorySuggestionRequest(sanitized_text="Found a wallet near the library."),
+        settings=_settings(provider="deepseek", url="https://api.deepseek.com"),
+    )
+
+    assert result["ok"] is False
+    assert result["source"] == "fallback"
+    assert result["reason"] == "fallback_pii_detected"
+    assert "0938123432" not in str(result)
+
+
+def test_deepseek_masked_identifier_fragment_falls_back_via_strict_key_contract(monkeypatch):
+    # The category contract requires *exactly one* key ("category"); an extra field
+    # (masked or not) is rejected as "extra_keys" before it could ever reach a caller,
+    # regardless of provider. See M3.2 PLAN.md §6 for why this is the real mechanism
+    # rather than a dedicated masked-fragment scanner.
+    _patch_deepseek_post(
+        monkeypatch,
+        lambda *a, **k: SimpleNamespace(
+            raise_for_status=lambda: None,
+            json=lambda: {
+                "choices": [{"message": {"content": '{"category":"wallet","note":"0912***678"}'}}]
+            },
+        ),
+    )
+
+    result = suggest_category_ai(
+        CategorySuggestionRequest(sanitized_text="Found a wallet near the library."),
+        settings=_settings(provider="deepseek", url="https://api.deepseek.com"),
+    )
+
+    assert result["ok"] is False
+    assert result["source"] == "fallback"
+    assert result["reason"] == "fallback_malformed_output"
+    assert "0912" not in str(result)
+
+
+def test_deepseek_key_absent_fails_closed_through_gateway(monkeypatch):
+    calls = {"count": 0}
+
+    def _fake_post(*args, **kwargs):
+        calls["count"] += 1
+        raise AssertionError("must not call DeepSeek without an API key")
+
+    monkeypatch.setattr("app.services.ai_provider.httpx.post", _fake_post)
+    monkeypatch.setattr(
+        "app.services.ai_provider.get_settings",
+        lambda: _deepseek_provider_settings(api_key=None),
+    )
+
+    result = suggest_category_ai(
+        CategorySuggestionRequest(sanitized_text="Found a wallet near the library."),
+        settings=_settings(provider="deepseek", url="https://api.deepseek.com"),
+    )
+
+    assert result["ok"] is False
+    assert result["source"] == "fallback"
+    assert result["reason"] == "fallback_ai_error"
+    assert calls["count"] == 0
+
+
+def test_deepseek_egress_not_allowlisted_fails_closed_through_gateway(monkeypatch):
+    calls = {"count": 0}
+
+    def _fake_post(*args, **kwargs):
+        calls["count"] += 1
+        raise AssertionError("must not call a non-allowlisted host")
+
+    monkeypatch.setattr("app.services.ai_provider.httpx.post", _fake_post)
+    monkeypatch.setattr(
+        "app.services.ai_provider.get_settings", lambda: _deepseek_provider_settings()
+    )
+
+    result = suggest_category_ai(
+        CategorySuggestionRequest(sanitized_text="Found a wallet near the library."),
+        settings=_settings(provider="deepseek", url="https://evil.example.com"),
+    )
+
+    assert result["ok"] is False
+    assert result["source"] == "fallback"
+    assert result["reason"] == "fallback_ai_error"
+    assert calls["count"] == 0
+
+
+def test_deepseek_failures_never_log_api_key_or_prompt(monkeypatch, caplog):
+    import logging
+
+    caplog.set_level(logging.DEBUG)
+    secret_key = "sk-super-secret-value"
+    private_text = "Call me at 0938123432 about the lost wallet."
+
+    # Case A: key absent.
+    monkeypatch.setattr(
+        "app.services.ai_provider.httpx.post",
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("unreachable")),
+    )
+    monkeypatch.setattr(
+        "app.services.ai_provider.get_settings",
+        lambda: _deepseek_provider_settings(api_key=None),
+    )
+    suggest_category_ai(
+        CategorySuggestionRequest(sanitized_text=private_text),
+        settings=_settings(provider="deepseek", url="https://api.deepseek.com"),
+    )
+
+    # Case B: timeout, with a real key configured this time.
+    monkeypatch.setattr(
+        "app.services.ai_provider.httpx.post",
+        lambda *a, **k: (_ for _ in ()).throw(httpx.TimeoutException("timed out")),
+    )
+    monkeypatch.setattr(
+        "app.services.ai_provider.get_settings",
+        lambda: _deepseek_provider_settings(api_key=secret_key),
+    )
+    suggest_category_ai(
+        CategorySuggestionRequest(sanitized_text=private_text),
+        settings=_settings(provider="deepseek", url="https://api.deepseek.com"),
+    )
+
+    # Case C: malformed API response.
+    monkeypatch.setattr(
+        "app.services.ai_provider.httpx.post",
+        lambda *a, **k: SimpleNamespace(raise_for_status=lambda: None, json=lambda: {}),
+    )
+    suggest_category_ai(
+        CategorySuggestionRequest(sanitized_text=private_text),
+        settings=_settings(provider="deepseek", url="https://api.deepseek.com"),
+    )
+
+    assert secret_key not in caplog.text
+    assert "0938123432" not in caplog.text
+    assert private_text not in caplog.text
