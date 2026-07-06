@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { test, expect } from "@playwright/test";
 
 import { API_BASE_URL, registerAndLogin } from "./support/api";
+import { mockCapabilities } from "./support/capabilities";
 import { setSessionToken } from "./support/ui";
 
 const dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -13,20 +14,33 @@ function uniqueEmail(prefix: string) {
 }
 
 /**
- * Phase 13T: with AI on and no photo (state c), free-text description yields
- * a single-shot category + description suggestion. This environment runs
- * Mode 0 (USE_LOCAL_AI=false) by default, so the button's disabled-source
- * path is what's exercised live; the enabled-source UI wiring (setValue on
- * category/description) is covered by backend contract tests
- * (test_phase13t_text_ai_fill.py) plus this spec's direct API assertion.
+ * Phase 13T + strict T6: default Mode 0 now hides the affordance on first
+ * paint via /capabilities. These specs force capabilities on only where needed
+ * so the remaining text-AI defense-in-depth behavior stays covered, while the
+ * live disabled-source contract is still asserted through the direct API check.
  */
 test.describe("Phase 13T text-AI no-photo fill", () => {
-  test("Mode 0 (USE_LOCAL_AI=false): create-post form works with no AI call and no badge", async ({
+  test("mocked AI-ON capabilities still self-hide on disabled backend source without mutating the form", async ({
     page,
     request,
   }) => {
     const user = await registerAndLogin(request, uniqueEmail("e2e-textai-mode0"));
     await setSessionToken(page, user.token);
+    await mockCapabilities(page);
+    await page.route("**/api/v1/text-ai/suggest", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          ok: false,
+          category: "",
+          description: "",
+          source: "disabled",
+          reason: "disabled",
+          latency_ms: null,
+        }),
+      });
+    });
 
     await page.goto("/create-post");
 
@@ -40,16 +54,18 @@ test.describe("Phase 13T text-AI no-photo fill", () => {
 
     const suggestButton = step2.getByRole("button", { name: /Suggest from description/ });
     await expect(suggestButton).toBeVisible();
+    const requestSeen = page.waitForRequest("**/api/v1/text-ai/suggest");
     await suggestButton.click();
+    await requestSeen;
 
-    // Mode 0: no badge ever appears, form fields remain exactly as typed.
+    // Defense-in-depth: even if a stale capabilities answer exposes the button,
+    // a disabled backend response must still avoid mutating the form or leaving
+    // the affordance visible.
     await expect(step2.getByText("AI suggested")).toHaveCount(0);
     await expect(step2.getByPlaceholder("Describe your item...")).toHaveValue(
       "E2E fake synthetic brown leather wallet."
     );
-
-    // Audit fix (FAIL #3): once the endpoint reports AI is disabled (Mode 0),
-    // the suggest button hides itself so no AI affordance lingers in Mode 0.
+    await expect(step2.getByText("Could not get a suggestion right now. You can still fill the form manually.")).toHaveCount(0);
     await expect(suggestButton).toHaveCount(0);
 
     await step2.getByPlaceholder("e.g. Library 1st floor").fill("E2E Library 1st floor");
@@ -65,6 +81,7 @@ test.describe("Phase 13T text-AI no-photo fill", () => {
   }) => {
     const user = await registerAndLogin(request, uniqueEmail("e2e-textai-photo"));
     await setSessionToken(page, user.token);
+    await mockCapabilities(page);
 
     await page.goto("/create-post");
 

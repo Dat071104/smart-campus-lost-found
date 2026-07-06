@@ -1,6 +1,7 @@
 import { test, expect, type Page, type Route } from "@playwright/test";
 
 import { registerAndLogin } from "./support/api";
+import { mockCapabilities } from "./support/capabilities";
 import { setSessionToken } from "./support/ui";
 
 function uniqueEmail(prefix: string) {
@@ -48,6 +49,7 @@ test.describe("Phase T7 AI failure fail-closed UX", () => {
   test("HTTP 500 from text AI falls back to manual flow with no raw error leak", async ({ page, request }) => {
     const user = await registerAndLogin(request, uniqueEmail("e2e-textai-500"));
     await setSessionToken(page, user.token);
+    await mockCapabilities(page);
 
     let interceptedCalls = 0;
     await page.route("**/api/v1/text-ai/suggest", async (route: Route) => {
@@ -93,6 +95,7 @@ test.describe("Phase T7 AI failure fail-closed UX", () => {
   }) => {
     const user = await registerAndLogin(request, uniqueEmail("e2e-textai-abort"));
     await setSessionToken(page, user.token);
+    await mockCapabilities(page);
 
     let interceptedCalls = 0;
     let releaseAbort: (() => void) | null = null;

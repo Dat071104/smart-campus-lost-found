@@ -8,10 +8,10 @@ function uniqueEmail(prefix: string) {
 }
 
 /**
- * Pragmatic T6 coverage only: in Mode 0, first paint must show no AI badge and
- * a manual publish flow must not trigger text/vision suggest calls. The
- * stricter "no AI affordance rendered at all on first paint" variant still
- * needs a capabilities endpoint and is intentionally left out of this spec.
+ * Pragmatic T6 companion to the strict first-paint gate in
+ * 17-mode0-strict-first-paint.spec.ts: in Mode 0, first paint must show no AI
+ * badge/error state and a manual publish flow must not trigger text/vision
+ * suggest calls.
  */
 test.describe("Phase T6 Mode 0 first-paint pragmatic proof", () => {
   test("manual create-post flow makes zero AI suggest calls and shows no AI badge on first paint", async ({
