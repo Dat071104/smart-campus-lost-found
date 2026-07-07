@@ -61,10 +61,15 @@ async def suggest_from_image(
 
     try:
         ocr_result = extract_text_from_image(image_bytes=file_bytes)
+        # M3.4 Option A: pass sanitized OCR text into the request so the
+        # DeepSeek path can embed it in the prompt (text-only, no pixels).
+        # The Ollama/Gemma local pixel path ignores ocr_text and uses image_bytes.
+        ocr_text_for_provider = ocr_result["text"] if ocr_result["ok"] else ""
         vision_result = suggest_vision_autofill(
             VisionSuggestionRequest(
                 image_bytes=file_bytes,
                 locale=_get_request_locale(current_user),
+                ocr_text=ocr_text_for_provider,
             ),
             settings=settings,
         )

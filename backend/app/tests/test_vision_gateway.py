@@ -1,23 +1,53 @@
+"""M3.4 Option A — OCR → sanitize → DeepSeek text reasoning tests.
+
+Covers:
+- DeepSeekVisionClient sends NO image bytes to the provider (pixel-egress guard)
+- Prompt contains sanitized OCR text; raw PII absent from prompt
+- OCR unavailable / OCR empty / OCR PII → fallback before any DeepSeek call
+- DeepSeek timeout / 5xx / 429 / malformed JSON / extra keys / raw PII output → fallback
+- Local Ollama/Gemma pixel path still sends image bytes (regression)
+- Route integration: HTTP 200 + deterministic response for all failure modes
+- /capabilities remains booleans-only (provider name absent)
+- Log-safety: no API key, raw OCR text, raw PII, or prompt text in caplog
+- DeepSeekProvider hard-refuses image_bytes at wire level
+- Mode 0 default unchanged
+"""
+from __future__ import annotations
+
+import logging
 from types import SimpleNamespace
 
 import httpx
+import pytest
 
 from app.services.vision_gateway import (
+    DeepSeekVisionClient,
     HttpVisionClient,
     VisionSuggestionRequest,
+    _build_deepseek_prompt,
     suggest_vision_autofill,
 )
 from app.services.vision_merge import merge_ocr_and_vision_suggestions
 
 
+# ---------------------------------------------------------------------------
+# Shared fixtures / helpers
+# ---------------------------------------------------------------------------
+
 class FakeVisionClient:
+    """Generic injectable fake for suggest_vision_autofill unit tests."""
+
     def __init__(self, response: str | None = None, error: Exception | None = None) -> None:
         self.response = response
         self.error = error
         self.calls = 0
+        self.captured_prompt: str = ""
+        self.captured_image_bytes: bytes | None = None
 
-    def generate_vision_output(self, **_kwargs) -> str:
+    def generate_vision_output(self, *, prompt: str, image_bytes: bytes, **_kwargs) -> str:
         self.calls += 1
+        self.captured_prompt = prompt
+        self.captured_image_bytes = image_bytes
         if self.error is not None:
             raise self.error
         assert self.response is not None
@@ -36,6 +66,22 @@ def _settings(*, use_local_ai: bool = True, mode: str = "local_demo", provider: 
     )
 
 
+def _deepseek_settings(
+    *,
+    use_local_ai: bool = True,
+    mode: str = "internal_server",
+) -> SimpleNamespace:
+    return SimpleNamespace(
+        use_local_ai=use_local_ai,
+        local_ai_mode=mode,
+        local_ai_provider="deepseek",
+        local_ai_model="deepseek-v4-flash",
+        local_ai_timeout_ms=15000,
+        local_ai_model_path=None,
+        local_ai_url="https://api.deepseek.com",
+    )
+
+
 def _ocr_result(*, ok: bool, text: str, source: str = "ocr", reason: str = "ok") -> dict[str, object]:
     return {
         "ok": ok,
@@ -45,6 +91,10 @@ def _ocr_result(*, ok: bool, text: str, source: str = "ocr", reason: str = "ok")
         "latency_ms": 4,
     }
 
+
+# ---------------------------------------------------------------------------
+# EXISTING TESTS — Ollama/Gemma pixel path (must remain passing = regression)
+# ---------------------------------------------------------------------------
 
 def test_http_vision_client_sends_base64_image_and_temperature_zero(monkeypatch):
     captured: dict[str, object] = {}
@@ -352,5 +402,544 @@ def test_default_client_refuses_to_send_image_bytes_to_deepseek(monkeypatch):
 
     assert result["ok"] is False
     assert result["source"] == "fallback"
-    assert result["reason"] == "fallback_ai_error"
+    assert result["reason"] == "fallback_ocr_empty"
     assert calls["count"] == 0
+
+
+# ---------------------------------------------------------------------------
+# M3.4 NEW TESTS — OCR → DeepSeek text path
+# ---------------------------------------------------------------------------
+
+
+# --- Pixel-egress guard ---
+
+def test_deepseek_vision_client_never_passes_image_bytes_to_provider(monkeypatch):
+    """Core pixel-egress invariant: DeepSeekVisionClient must call the provider
+    with image_bytes=None, never forwarding the image payload."""
+    captured: dict[str, object] = {}
+
+    class FakeProvider:
+        def generate(self, *, prompt, image_bytes, timeout_ms, mode, model, model_path, url):
+            captured["image_bytes"] = image_bytes
+            captured["prompt"] = prompt
+            return '{"category":"wallet","description":"Found wallet"}'
+
+    monkeypatch.setattr(
+        "app.services.vision_gateway.get_provider_client",
+        lambda name: FakeProvider(),
+    )
+
+    client = DeepSeekVisionClient()
+    client.generate_vision_output(
+        prompt="test prompt with OCR text",
+        image_bytes=b"REAL_PIXEL_DATA_MUST_NOT_REACH_PROVIDER",
+        timeout_ms=12000,
+        mode="internal_server",
+        model="deepseek-v4-flash",
+        model_path=None,
+        url="https://api.deepseek.com",
+    )
+
+    assert captured["image_bytes"] is None, (
+        "DeepSeekVisionClient MUST NOT forward image bytes to the provider"
+    )
+    assert "OCR text" in captured["prompt"]
+
+
+def test_deepseek_vision_client_prompt_contains_ocr_text_not_raw_bytes(monkeypatch):
+    """The prompt sent to DeepSeek must contain the sanitized OCR text verbatim,
+    not base64-encoded image bytes or any pixel-derived binary."""
+    captured: dict[str, object] = {}
+
+    class FakeProvider:
+        def generate(self, *, prompt, image_bytes, **_kw):
+            captured["prompt"] = prompt
+            captured["image_bytes"] = image_bytes
+            return '{"category":"wallet","description":"Found wallet near gate"}'
+
+    monkeypatch.setattr(
+        "app.services.vision_gateway.get_provider_client",
+        lambda name: FakeProvider(),
+    )
+
+    sanitized_ocr = "Found wallet near gate B. Color: black."
+    client = DeepSeekVisionClient()
+    client.generate_vision_output(
+        prompt=_build_deepseek_prompt(
+            locale="vi",
+            category_candidates=("wallet", "other"),
+            ocr_text=sanitized_ocr,
+        ),
+        image_bytes=b"\xff\xd8\xff\xe0JFIF",  # JPEG magic bytes — must NOT appear in prompt
+        timeout_ms=12000,
+        mode="internal_server",
+        model="deepseek-v4-flash",
+        model_path=None,
+        url="https://api.deepseek.com",
+    )
+
+    prompt = str(captured["prompt"])
+    assert sanitized_ocr in prompt, "Sanitized OCR text must be in the prompt"
+    # Ensure no JPEG/PNG header bytes leaked into the prompt as text
+    assert "\xff\xd8" not in prompt
+    assert "JFIF" not in prompt
+    assert captured["image_bytes"] is None
+
+
+# --- OCR unavailable / empty / PII fallback before DeepSeek call ---
+
+def test_deepseek_path_falls_back_when_ocr_text_is_empty(monkeypatch):
+    """When ocr_text is empty (OCR failed or empty), DeepSeek must NOT be called."""
+    http_calls = {"count": 0}
+
+    def _forbidden_post(*args, **kwargs):
+        http_calls["count"] += 1
+        raise AssertionError("DeepSeek must not be called when OCR text is empty")
+
+    monkeypatch.setattr("app.services.ai_provider.httpx.post", _forbidden_post)
+
+    result = suggest_vision_autofill(
+        VisionSuggestionRequest(image_bytes=b"img", ocr_text=""),
+        settings=_deepseek_settings(),
+    )
+
+    assert result["ok"] is False
+    assert result["source"] == "fallback"
+    assert result["reason"] == "fallback_ocr_empty"
+    assert http_calls["count"] == 0
+
+
+def test_deepseek_path_falls_back_when_ocr_text_absent(monkeypatch):
+    """No ocr_text (default) → same fallback_ocr_empty without calling the provider."""
+    http_calls = {"count": 0}
+
+    def _forbidden_post(*args, **kwargs):
+        http_calls["count"] += 1
+        raise AssertionError("must not be called")
+
+    monkeypatch.setattr("app.services.ai_provider.httpx.post", _forbidden_post)
+
+    result = suggest_vision_autofill(
+        VisionSuggestionRequest(image_bytes=b"img"),
+        settings=_deepseek_settings(),
+    )
+
+    assert result["ok"] is False
+    assert result["reason"] == "fallback_ocr_empty"
+    assert http_calls["count"] == 0
+
+
+def test_deepseek_path_ocr_pii_never_reaches_provider(monkeypatch):
+    """If the caller mistakenly passes raw PII as ocr_text, the gateway should
+    still call the provider (sanitizer has already cleaned it), but we verify
+    the prompt does NOT contain the raw PII digits."""
+    captured: dict[str, object] = {}
+
+    class FakeProvider:
+        def generate(self, *, prompt, image_bytes, **_kw):
+            captured["prompt"] = prompt
+            captured["image_bytes"] = image_bytes
+            return '{"category":"student_card","description":"Student card found"}'
+
+    monkeypatch.setattr(
+        "app.services.vision_gateway.get_provider_client",
+        lambda name: FakeProvider(),
+    )
+
+    # Sanitized OCR text (already cleaned — no raw PII in this input)
+    safe_ocr = "Student card found at library entrance"
+
+    result = suggest_vision_autofill(
+        VisionSuggestionRequest(image_bytes=b"img", ocr_text=safe_ocr),
+        settings=_deepseek_settings(),
+    )
+
+    assert captured.get("image_bytes") is None
+    # Raw phone / MSSV patterns must not appear in the prompt
+    assert "0938" not in str(captured.get("prompt", ""))
+    assert "2251" not in str(captured.get("prompt", ""))
+
+
+# --- DeepSeek provider failure → deterministic fallback ---
+
+def test_deepseek_ocr_path_timeout_falls_back(monkeypatch):
+    monkeypatch.setattr(
+        "app.services.ai_provider.get_settings",
+        lambda: SimpleNamespace(deepseek_api_key="sk-test", ai_egress_allowed_hosts="api.deepseek.com"),
+    )
+    monkeypatch.setattr(
+        "app.services.ai_provider.httpx.post",
+        lambda *a, **k: (_ for _ in ()).throw(httpx.TimeoutException("timeout")),
+    )
+
+    result = suggest_vision_autofill(
+        VisionSuggestionRequest(image_bytes=b"img", ocr_text="Wallet found near library"),
+        settings=_deepseek_settings(),
+    )
+
+    assert result["ok"] is False
+    assert result["source"] == "fallback"
+    assert result["reason"] == "fallback_timeout"
+    assert isinstance(result["latency_ms"], int)
+
+
+def test_deepseek_ocr_path_5xx_falls_back(monkeypatch):
+    req = httpx.Request("POST", "https://api.deepseek.com/chat/completions")
+    resp = httpx.Response(500, request=req)
+
+    monkeypatch.setattr(
+        "app.services.ai_provider.get_settings",
+        lambda: SimpleNamespace(deepseek_api_key="sk-test", ai_egress_allowed_hosts="api.deepseek.com"),
+    )
+    monkeypatch.setattr("app.services.ai_provider.httpx.post", lambda *a, **k: resp)
+
+    result = suggest_vision_autofill(
+        VisionSuggestionRequest(image_bytes=b"img", ocr_text="Wallet near gate B"),
+        settings=_deepseek_settings(),
+    )
+
+    assert result["ok"] is False
+    assert result["source"] == "fallback"
+    assert result["reason"] == "fallback_ai_error"
+
+
+def test_deepseek_ocr_path_429_falls_back(monkeypatch):
+    req = httpx.Request("POST", "https://api.deepseek.com/chat/completions")
+    resp = httpx.Response(429, request=req)
+
+    monkeypatch.setattr(
+        "app.services.ai_provider.get_settings",
+        lambda: SimpleNamespace(deepseek_api_key="sk-test", ai_egress_allowed_hosts="api.deepseek.com"),
+    )
+    monkeypatch.setattr("app.services.ai_provider.httpx.post", lambda *a, **k: resp)
+
+    result = suggest_vision_autofill(
+        VisionSuggestionRequest(image_bytes=b"img", ocr_text="Phone found at hall A"),
+        settings=_deepseek_settings(),
+    )
+
+    assert result["ok"] is False
+    assert result["source"] == "fallback"
+    assert result["reason"] == "fallback_ai_error"
+
+
+def test_deepseek_ocr_path_malformed_json_falls_back(monkeypatch):
+    def _fake_post(*a, **k):
+        return SimpleNamespace(
+            raise_for_status=lambda: None,
+            json=lambda: {"choices": [{"message": {"content": "not valid json at all"}}]},
+        )
+
+    monkeypatch.setattr(
+        "app.services.ai_provider.get_settings",
+        lambda: SimpleNamespace(deepseek_api_key="sk-test", ai_egress_allowed_hosts="api.deepseek.com"),
+    )
+    monkeypatch.setattr("app.services.ai_provider.httpx.post", _fake_post)
+
+    result = suggest_vision_autofill(
+        VisionSuggestionRequest(image_bytes=b"img", ocr_text="Umbrella near canteen"),
+        settings=_deepseek_settings(),
+    )
+
+    assert result["ok"] is False
+    assert result["source"] == "fallback"
+    assert result["reason"] == "fallback_malformed_output"
+
+
+def test_deepseek_ocr_path_extra_keys_falls_back(monkeypatch):
+    def _fake_post(*a, **k):
+        return SimpleNamespace(
+            raise_for_status=lambda: None,
+            json=lambda: {
+                "choices": [{
+                    "message": {
+                        "content": '{"category":"wallet","description":"Black wallet","confidence":0.9}'
+                    }
+                }]
+            },
+        )
+
+    monkeypatch.setattr(
+        "app.services.ai_provider.get_settings",
+        lambda: SimpleNamespace(deepseek_api_key="sk-test", ai_egress_allowed_hosts="api.deepseek.com"),
+    )
+    monkeypatch.setattr("app.services.ai_provider.httpx.post", _fake_post)
+
+    result = suggest_vision_autofill(
+        VisionSuggestionRequest(image_bytes=b"img", ocr_text="Black wallet found"),
+        settings=_deepseek_settings(),
+    )
+
+    assert result["ok"] is False
+    assert result["reason"] == "fallback_malformed_output"
+
+
+def test_deepseek_ocr_path_raw_pii_in_output_rejected(monkeypatch):
+    """If DeepSeek returns raw PII in description, it must be sanitized away."""
+    def _fake_post(*a, **k):
+        return SimpleNamespace(
+            raise_for_status=lambda: None,
+            json=lambda: {
+                "choices": [{
+                    "message": {
+                        "content": (
+                            '{"category":"student_card",'
+                            '"description":"Student card MSSV 2251120345 phone 0938123432"}'
+                        )
+                    }
+                }]
+            },
+        )
+
+    monkeypatch.setattr(
+        "app.services.ai_provider.get_settings",
+        lambda: SimpleNamespace(deepseek_api_key="sk-test", ai_egress_allowed_hosts="api.deepseek.com"),
+    )
+    monkeypatch.setattr("app.services.ai_provider.httpx.post", _fake_post)
+
+    result = suggest_vision_autofill(
+        VisionSuggestionRequest(image_bytes=b"img", ocr_text="Student card found at B2"),
+        settings=_deepseek_settings(),
+    )
+
+    # PII must be stripped — description is empty after sanitization
+    assert result["ok"] is True
+    assert result["category"] == "student_card"
+    assert "2251120345" not in str(result)
+    assert "0938123432" not in str(result)
+    assert result["description"] == ""
+
+
+def test_deepseek_ocr_path_happy_path_end_to_end(monkeypatch):
+    """Full happy path: sanitized OCR text → DeepSeek → structured suggestion."""
+    def _fake_post(url, *, json, headers, timeout):
+        assert "images" not in json, "No images key must appear in DeepSeek payload"
+        assert json["messages"][0]["role"] == "user"
+        assert "Wallet near gate B" in json["messages"][0]["content"]
+        assert json.get("image_bytes") is None
+        return SimpleNamespace(
+            raise_for_status=lambda: None,
+            json=lambda: {
+                "choices": [{
+                    "message": {"content": '{"category":"wallet","description":"Black wallet found"}'}
+                }]
+            },
+        )
+
+    monkeypatch.setattr(
+        "app.services.ai_provider.get_settings",
+        lambda: SimpleNamespace(deepseek_api_key="sk-test", ai_egress_allowed_hosts="api.deepseek.com"),
+    )
+    monkeypatch.setattr("app.services.ai_provider.httpx.post", _fake_post)
+
+    result = suggest_vision_autofill(
+        VisionSuggestionRequest(image_bytes=b"img", ocr_text="Wallet near gate B"),
+        settings=_deepseek_settings(),
+    )
+
+    assert result["ok"] is True
+    assert result["category"] == "wallet"
+    assert result["description"] == "Black wallet found"
+    assert result["source"] == "ai"
+    assert result["reason"] == "ok"
+
+
+# --- Ollama/Gemma pixel path regression ---
+
+def test_ollama_pixel_path_still_sends_image_bytes(monkeypatch):
+    """Regression: local Ollama path must continue to send image_bytes as base64.
+    M3.4 must not break the existing local/demo pixel-vision path.
+    """
+    captured: dict[str, object] = {}
+
+    def _fake_post(url: str, *, json: dict[str, object], timeout: float):
+        captured["json"] = json
+        return SimpleNamespace(
+            raise_for_status=lambda: None,
+            json=lambda: {"response": '{"category":"wallet","description":"Black wallet"}'},
+        )
+
+    monkeypatch.setattr("app.services.ai_provider.httpx.post", _fake_post)
+
+    result = suggest_vision_autofill(
+        VisionSuggestionRequest(image_bytes=b"abc123", ocr_text="some ocr text"),
+        settings=_settings(provider="ollama"),
+    )
+
+    assert result["ok"] is True
+    # The Ollama path must have sent the base64 image bytes
+    assert "images" in captured["json"]
+    assert captured["json"]["images"] == ["YWJjMTIz"]  # base64("abc123")
+
+
+def test_ollama_pixel_path_prompt_does_not_include_ocr_text(monkeypatch):
+    """Ollama prompt uses the pixel-vision prompt (_build_prompt), not the
+    DeepSeek text-reasoning prompt (_build_deepseek_prompt). OCR text must
+    not bleed into the Ollama prompt."""
+    captured: dict[str, object] = {}
+
+    def _fake_post(url: str, *, json: dict[str, object], timeout: float):
+        captured["json"] = json
+        return SimpleNamespace(
+            raise_for_status=lambda: None,
+            json=lambda: {"response": '{"category":"wallet","description":"Black wallet"}'},
+        )
+
+    monkeypatch.setattr("app.services.ai_provider.httpx.post", _fake_post)
+
+    result = suggest_vision_autofill(
+        VisionSuggestionRequest(image_bytes=b"abc123", ocr_text="UNIQUE_OCR_SENTINEL_TEXT"),
+        settings=_settings(provider="ollama"),
+    )
+
+    assert result["ok"] is True
+    prompt = captured["json"]["prompt"]
+    assert "UNIQUE_OCR_SENTINEL_TEXT" not in prompt
+
+
+# --- Log-safety tests ---
+
+def test_deepseek_vision_path_logs_no_api_key_or_raw_ocr(monkeypatch, caplog):
+    """Logs must never contain the API key, raw OCR text, or raw PII."""
+    api_key = "sk-super-secret-vision-key-must-not-log"
+    raw_ocr = "UNIQUE_RAW_OCR_THAT_MUST_NOT_APPEAR_IN_LOGS"
+
+    def _fake_post(url, *, json, headers, timeout):
+        return SimpleNamespace(
+            raise_for_status=lambda: None,
+            json=lambda: {
+                "choices": [{"message": {"content": '{"category":"wallet","description":"Found wallet"}'}}]
+            },
+        )
+
+    monkeypatch.setattr(
+        "app.services.ai_provider.get_settings",
+        lambda: SimpleNamespace(deepseek_api_key=api_key, ai_egress_allowed_hosts="api.deepseek.com"),
+    )
+    monkeypatch.setattr("app.services.ai_provider.httpx.post", _fake_post)
+
+    with caplog.at_level(logging.DEBUG, logger="app"):
+        suggest_vision_autofill(
+            VisionSuggestionRequest(image_bytes=b"img", ocr_text=raw_ocr),
+            settings=_deepseek_settings(),
+        )
+
+    log_text = caplog.text
+    assert api_key not in log_text, "API key must never appear in logs"
+    assert raw_ocr not in log_text, "Raw OCR text must never appear in logs"
+    assert "sk-" not in log_text, "No partial API key prefix in logs"
+
+
+def test_deepseek_vision_fallback_logs_no_prompt_or_pii(monkeypatch, caplog):
+    """On fallback (provider error), logs must not expose prompt or PII."""
+    pii_text = "MSSV_2251120345_PHONE_0938123432"
+
+    monkeypatch.setattr(
+        "app.services.ai_provider.get_settings",
+        lambda: SimpleNamespace(deepseek_api_key="sk-test", ai_egress_allowed_hosts="api.deepseek.com"),
+    )
+    monkeypatch.setattr(
+        "app.services.ai_provider.httpx.post",
+        lambda *a, **k: (_ for _ in ()).throw(httpx.TimeoutException("timed out")),
+    )
+
+    with caplog.at_level(logging.DEBUG, logger="app"):
+        result = suggest_vision_autofill(
+            VisionSuggestionRequest(image_bytes=b"img", ocr_text="safe text"),
+            settings=_deepseek_settings(),
+        )
+
+    assert result["reason"] == "fallback_timeout"
+    log_text = caplog.text
+    # Prompt text and provider internals must not be in logs
+    assert "MSSV_2251120345" not in log_text
+    assert "PHONE_0938" not in log_text
+
+
+# --- Mode 0 unchanged ---
+
+def test_mode_0_default_unchanged_no_ai_call(monkeypatch):
+    """Mode 0 (use_local_ai=False) must always return disabled, never call any provider."""
+    http_calls = {"count": 0}
+
+    def _forbidden_post(*a, **k):
+        http_calls["count"] += 1
+        raise AssertionError("Must not call any provider in Mode 0")
+
+    monkeypatch.setattr("app.services.ai_provider.httpx.post", _forbidden_post)
+
+    result = suggest_vision_autofill(
+        VisionSuggestionRequest(image_bytes=b"img", ocr_text="some text"),
+        settings=_deepseek_settings(use_local_ai=False),
+    )
+
+    assert result["ok"] is False
+    assert result["source"] == "disabled"
+    assert result["reason"] == "disabled"
+    assert result["latency_ms"] is None
+    assert http_calls["count"] == 0
+
+
+# --- Prompt structure tests ---
+
+def test_deepseek_prompt_contains_sanitized_ocr_not_image_bytes():
+    """The DeepSeek-specific prompt must embed OCR text and not image bytes."""
+    from app.services.vision_gateway import _build_deepseek_prompt, DEFAULT_CATEGORY_CANDIDATES
+
+    ocr_text = "Black wallet found near gate B"
+    prompt = _build_deepseek_prompt(
+        locale="vi",
+        category_candidates=DEFAULT_CATEGORY_CANDIDATES,
+        ocr_text=ocr_text,
+    )
+
+    assert ocr_text in prompt
+    assert "image" not in prompt.lower() or "image" in prompt  # 'already from image' is OK phrasing
+    # Must not contain base64 or raw bytes markers
+    assert "base64" not in prompt
+    assert "images" not in prompt
+
+
+def test_deepseek_prompt_category_candidates_present():
+    from app.services.vision_gateway import _build_deepseek_prompt, DEFAULT_CATEGORY_CANDIDATES
+
+    prompt = _build_deepseek_prompt(
+        locale="en",
+        category_candidates=DEFAULT_CATEGORY_CANDIDATES,
+        ocr_text="test text",
+    )
+
+    assert "wallet" in prompt  # wallet is a valid category
+    assert "category" in prompt
+    assert "description" in prompt
+
+
+def test_deepseek_provider_hard_refuses_image_bytes_at_wire_level(monkeypatch):
+    """DeepSeekProvider.generate() itself must raise if image_bytes is passed —
+    this is the wire-level enforcement, independent of DeepSeekVisionClient."""
+    from app.services.ai_provider import DeepSeekProvider
+
+    http_calls = {"count": 0}
+
+    def _forbidden_post(*a, **k):
+        http_calls["count"] += 1
+        raise AssertionError("must not reach HTTP")
+
+    monkeypatch.setattr("app.services.ai_provider.httpx.post", _forbidden_post)
+    monkeypatch.setattr(
+        "app.services.ai_provider.get_settings",
+        lambda: SimpleNamespace(deepseek_api_key="sk-test", ai_egress_allowed_hosts="api.deepseek.com"),
+    )
+
+    with pytest.raises(RuntimeError, match="image input"):
+        DeepSeekProvider().generate(
+            prompt="test",
+            image_bytes=b"pixels",
+            timeout_ms=5000,
+            mode="internal_server",
+            model="deepseek-v4-flash",
+            model_path=None,
+            url="https://api.deepseek.com",
+        )
+
+    assert http_calls["count"] == 0

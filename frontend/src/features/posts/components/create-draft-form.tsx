@@ -523,6 +523,7 @@ export function CreateDraftForm() {
 
             {selectedImage && visionAvailable && (
               <div className="space-y-1.5">
+                <p className="text-xs text-ink/50">{t("createPost.step2.visionAi.consentNotice")}</p>
                 <button
                   type="button"
                   onClick={handleSuggestFromImage}

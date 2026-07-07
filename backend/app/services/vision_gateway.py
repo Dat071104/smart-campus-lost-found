@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal, Protocol, TypedDict
 
 import httpx
@@ -34,6 +34,11 @@ class VisionSuggestionResult(TypedDict):
 class VisionSuggestionRequest:
     image_bytes: bytes
     locale: str = "vi"
+    # M3.4 Option A: pre-sanitized OCR text for the hosted-provider (text-only) path.
+    # When non-empty, the DeepSeekVisionClient uses this text in the prompt and sends
+    # NO image bytes to any hosted provider. The Ollama/Gemma local pixel path ignores
+    # this field and continues to use image_bytes directly.
+    ocr_text: str = field(default="")
 
 
 class VisionAIClient(Protocol):
@@ -62,7 +67,13 @@ class VisionSettings(Protocol):
 
 
 class HttpVisionClient:
-    """Default `VisionAIClient`: delegates to the configured `ProviderClient`."""
+    """Default `VisionAIClient` for local Ollama/Gemma pixel-image vision.
+
+    Delegates to `OllamaProvider` which sends image bytes (base64) to the
+    local Ollama API. This is the existing pixel-vision path and must remain
+    working. It is NOT used with DeepSeek; see `DeepSeekVisionClient` for
+    that path.
+    """
 
     def __init__(self, provider_name: str = "ollama") -> None:
         self._provider_name = provider_name
@@ -90,6 +101,64 @@ class HttpVisionClient:
         )
 
 
+class DeepSeekVisionClient:
+    """M3.4 Option A: hosted vision via OCR text → DeepSeek text reasoning.
+
+    Pixel egress rule (non-negotiable, D2 / D4):
+    - Image bytes are NEVER passed to DeepSeek.
+    - Only pre-sanitized OCR text is embedded in the prompt.
+    - DeepSeekProvider.generate() enforces this at the wire level too
+      (it raises RuntimeError if image_bytes is not None).
+
+    This client is selected automatically by `suggest_vision_autofill` when
+    the configured provider is "deepseek".  The local Ollama/Gemma pixel path
+    (`HttpVisionClient`) is completely unaffected.
+    """
+
+    def __init__(self) -> None:
+        self._captured_prompt: str = ""  # test-readable; never logged
+
+    def generate_vision_output(
+        self,
+        *,
+        prompt: str,
+        image_bytes: bytes,
+        timeout_ms: int,
+        mode: LocalAIMode,
+        model: str,
+        model_path: str | None,
+        url: str,
+    ) -> str:
+        """Text-only call: image_bytes argument is accepted to satisfy the
+        Protocol but is NEVER forwarded to DeepSeek.  The sanitized OCR text
+        is already embedded in `prompt` by `suggest_vision_autofill`; we pass
+        `image_bytes=None` to the provider so it enforces the egress rule.
+        """
+        provider = get_provider_client("deepseek")
+        self._captured_prompt = prompt  # store for test introspection only
+        # image_bytes=None enforces the DeepSeekProvider hard-reject on pixels
+        return provider.generate(
+            prompt=prompt,
+            image_bytes=None,
+            timeout_ms=timeout_ms,
+            mode=mode,
+            model=model,
+            model_path=model_path,
+            url=url,
+        )
+
+
+def _select_client(provider_name: str) -> VisionAIClient:
+    """Return the appropriate VisionAIClient for the configured provider.
+
+    - "deepseek" → DeepSeekVisionClient (OCR-text-only, no pixel egress)
+    - everything else → HttpVisionClient (Ollama pixel-image path)
+    """
+    if provider_name == "deepseek":
+        return DeepSeekVisionClient()
+    return HttpVisionClient(provider_name=provider_name)
+
+
 def suggest_vision_autofill(
     request: VisionSuggestionRequest,
     *,
@@ -108,8 +177,37 @@ def suggest_vision_autofill(
             latency_ms=None,
         )
 
-    prompt = _build_prompt(locale=request.locale, category_candidates=DEFAULT_CATEGORY_CANDIDATES)
-    ai_client = client or HttpVisionClient(provider_name=settings.local_ai_provider)
+    provider_name = getattr(settings, "local_ai_provider", "ollama")
+
+    # --- M3.4 Option A: OCR-to-DeepSeek text path ---
+    # When provider=deepseek, the hosted path requires sanitized OCR text.
+    # If no OCR text is available, we cannot call DeepSeek — fail clean.
+    if provider_name == "deepseek" and client is None:
+        if not request.ocr_text:
+            _log_result(
+                mode=mode,
+                source="fallback",
+                reason="fallback_ocr_empty",
+                latency_ms=None,
+            )
+            return _result(
+                ok=False,
+                category="",
+                description="",
+                source="fallback",
+                reason="fallback_ocr_empty",
+                latency_ms=None,
+            )
+        # Build a text-reasoning prompt that embeds the sanitized OCR text.
+        prompt = _build_deepseek_prompt(
+            locale=request.locale,
+            category_candidates=DEFAULT_CATEGORY_CANDIDATES,
+            ocr_text=request.ocr_text,
+        )
+    else:
+        prompt = _build_prompt(locale=request.locale, category_candidates=DEFAULT_CATEGORY_CANDIDATES)
+
+    ai_client: VisionAIClient = client or _select_client(provider_name)
     started = time.perf_counter()
 
     try:
@@ -253,6 +351,7 @@ def _sanitize_description(raw_description: object) -> str:
 
 
 def _build_prompt(*, locale: str, category_candidates: tuple[str, ...]) -> str:
+    """Prompt for local Ollama/Gemma pixel-image vision (existing path)."""
     return (
         "You are filling a campus lost-and-found draft from one already-redacted image.\n"
         "Output exactly one JSON object with exactly two keys: \"category\" and \"description\".\n"
@@ -260,6 +359,31 @@ def _build_prompt(*, locale: str, category_candidates: tuple[str, ...]) -> str:
         f"Locale: {locale}\n"
         "Do not include prose, markdown, wrapper text, or additional keys.\n"
         "Description must stay short, factual, and must not invent identity details.\n"
+    )
+
+
+def _build_deepseek_prompt(
+    *,
+    locale: str,
+    category_candidates: tuple[str, ...],
+    ocr_text: str,
+) -> str:
+    """M3.4 Option A: text-reasoning prompt for the DeepSeek hosted path.
+
+    Contains ONLY the sanitized OCR text — no image bytes, no base64, no
+    pixel-derived binary.  Raw PII has already been removed by the sanitizer
+    before this function is called; the sanitized text is safe to send.
+    """
+    return (
+        "You are filling a campus lost-and-found draft.\n"
+        "The following text was extracted from a photo by local OCR and has been "
+        "automatically sanitized to remove personal identifiers.\n"
+        "Output exactly one JSON object with exactly two keys: \"category\" and \"description\".\n"
+        f"Allowed categories: {', '.join(category_candidates)}\n"
+        f"Locale: {locale}\n"
+        "Do not include prose, markdown, wrapper text, or additional keys.\n"
+        "Description must stay short, factual, and must not invent identity details.\n"
+        f"OCR text:\n{ocr_text}\n"
     )
 
 

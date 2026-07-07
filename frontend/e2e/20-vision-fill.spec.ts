@@ -135,6 +135,64 @@ test.describe("Phase 13V-F vision image-to-form autofill", () => {
     await expect(visionButton).toHaveCount(0);
   });
 
+  test("consent notice is visible when vision AI is available and image is selected", async ({
+    page,
+    request,
+  }) => {
+    const user = await registerAndLogin(request, uniqueEmail("e2e-vision-consent"));
+    await setSessionToken(page, user.token);
+    await mockCapabilities(page);
+    await page.goto("/create-post");
+
+    const step1 = page.locator("fieldset", { has: page.getByText("Step 1: Post type") });
+    await step1.getByRole("radio", { name: "Found item" }).check({ force: true });
+    await step1.locator("select").selectOption("key");
+    await page.getByRole("button", { name: "Next", exact: true }).click();
+
+    const step2 = page.locator("fieldset", { has: page.getByText("Step 2: Description") });
+
+    // Before an image is confirmed, the consent notice should NOT be visible
+    await expect(step2.getByText(/Your image stays on the server/)).toHaveCount(0);
+
+    await selectAndConfirmImage(page);
+
+    // After image is confirmed and vision is available, the consent notice MUST be visible
+    const consentNotice = step2.getByText(/Your image stays on the server/);
+    await expect(consentNotice).toBeVisible();
+
+    // The notice must NOT contain provider or model names (D5 requirement)
+    const noticeText = await consentNotice.textContent();
+    expect(noticeText).not.toBeNull();
+    const lower = (noticeText ?? "").toLowerCase();
+    for (const forbidden of ["deepseek", "ollama", "gemma", "api.deepseek.com", "v4", "model"]) {
+      expect(lower).not.toContain(forbidden);
+    }
+  });
+
+  test("consent notice is hidden when vision suggest is disabled (capability false)", async ({
+    page,
+    request,
+  }) => {
+    const user = await registerAndLogin(request, uniqueEmail("e2e-vision-consent-off"));
+    await setSessionToken(page, user.token);
+    // vision_suggest=false → no vision affordance at all
+    await mockCapabilities(page, { text_ai_suggest: true, vision_suggest: false });
+    await page.goto("/create-post");
+
+    const step1 = page.locator("fieldset", { has: page.getByText("Step 1: Post type") });
+    await step1.getByRole("radio", { name: "Found item" }).check({ force: true });
+    await step1.locator("select").selectOption("key");
+    await page.getByRole("button", { name: "Next", exact: true }).click();
+
+    const step2 = page.locator("fieldset", { has: page.getByText("Step 2: Description") });
+    const filePath = path.join(dirname, "support", "fixtures", "redaction-target.png");
+    await step2.locator('input[type="file"]').setInputFiles(filePath);
+
+    // Even with an image selected, the consent notice must NOT appear when vision is off
+    await expect(step2.getByText(/Your image stays on the server/)).toHaveCount(0);
+    await expect(step2.getByRole("button", { name: /Suggest from photo/ })).toHaveCount(0);
+  });
+
   test("disabled backend source never fabricates a suggestion (direct API check)", async ({ request }) => {
     const user = await registerAndLogin(request, uniqueEmail("e2e-vision-api"));
     const pngBytes = Buffer.from(

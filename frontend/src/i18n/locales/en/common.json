@@ -139,7 +139,8 @@
         "suggestButton": "✨ Suggest from photo",
         "loading": "Analyzing your photo...",
         "badge": "AI suggested from photo — please check",
-        "errorNote": "Could not get a suggestion from this photo right now. You can still fill the form manually."
+        "errorNote": "Could not get a suggestion from this photo right now. You can still fill the form manually.",
+        "consentNotice": "Your image stays on the server. Only the text extracted from your photo is processed by a hosted AI service to generate suggestions."
       }
     },
     "step3": {

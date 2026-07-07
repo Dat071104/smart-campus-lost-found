@@ -139,7 +139,8 @@
         "suggestButton": "✨ Gợi ý từ ảnh",
         "loading": "Đang phân tích ảnh của bạn...",
         "badge": "AI gợi ý từ ảnh — vui lòng kiểm tra lại",
-        "errorNote": "Không thể lấy gợi ý từ ảnh lúc này. Bạn vẫn có thể điền form thủ công."
+        "errorNote": "Không thể lấy gợi ý từ ảnh lúc này. Bạn vẫn có thể điền form thủ công.",
+        "consentNotice": "Ảnh của bạn được lưu lại trên máy chủ. Chỉ văn bản trích xuất từ ảnh mới được dịch vụ AI từ xa xử lý để tạo gợi ý."
       }
     },
     "step3": {
