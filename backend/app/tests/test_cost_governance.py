@@ -165,7 +165,9 @@ def test_quota_limit_plus_one_fails(db_session, monkeypatch):
     monkeypatch.setattr(get_settings(), "ai_quota_per_user_daily", 3)
     user = _seed_user(db_session)
     plaintext = "CLF-QUOTA-EXCD"
-    _seed_access_code(db_session, plaintext)
+    # Seed the code with daily_call_quota=3 to match the intended per-user limit.
+    # (Code-specific quota now takes precedence over the global setting.)
+    _seed_access_code(db_session, plaintext, daily_call_quota=3)
     _redeem(db_session, user.id, plaintext)
 
     for _ in range(3):
@@ -412,3 +414,134 @@ def test_minted_code_stored_as_hash_only(db_session):
     retrieved = db_session.get(AccessCode, ac.id)
     assert retrieved.code_hash == code_hash
     assert retrieved.code_hash != plaintext
+
+
+# ── M3.3-fix: fail-closed on store exception ─────────────────────────────────
+
+class _RaisingStore:
+    """Stub store that raises RuntimeError on every method call.
+    Used to verify the fail-closed boundary in check_governance().
+    """
+
+    def user_has_active_redemption(self, *, user_id, db):
+        raise RuntimeError("store-down")
+
+    def redeem_code(self, *, user_id, plaintext, db):
+        raise RuntimeError("store-down")
+
+    def get_user_quota_limit(self, *, user_id, db):
+        raise RuntimeError("store-down")
+
+    def check_and_increment_user_quota(self, *, user_id, db):
+        raise RuntimeError("store-down")
+
+    def check_and_increment_global_budget(self, *, db):
+        raise RuntimeError("store-down")
+
+    def check_and_increment_ip_rate(self, *, ip_address, db):
+        raise RuntimeError("store-down")
+
+
+def test_store_exception_returns_stop_not_raise(db_session, monkeypatch):
+    """Injecting a store that raises on every call must produce a
+    GovernanceDecision stop, never a propagated exception.
+    """
+    monkeypatch.setattr(get_settings(), "ai_quota_enabled", True)
+    user = _seed_user(db_session)
+
+    decision = check_governance(
+        user_id=user.id,
+        ip_address="10.0.0.1",
+        db=db_session,
+        store=_RaisingStore(),
+    )
+
+    assert isinstance(decision, GovernanceDecision)
+    assert decision.allowed is False
+    assert decision.reason == "budget_breaker_open"
+    assert decision.source == "disabled"
+
+
+def test_text_ai_route_200_on_store_exception(client, auth_headers, db_session, monkeypatch):
+    """POST /text-ai/suggest must return HTTP 200 with a deterministic
+    fallback body even when check_governance() raises internally.
+    """
+    monkeypatch.setattr("app.api.routes.text_ai.get_settings", lambda: _text_ai_settings())
+    monkeypatch.setattr("app.core.config.get_settings", lambda: _text_ai_settings())
+    monkeypatch.setattr(get_settings(), "ai_quota_enabled", True)
+
+    # Patch DBUsageStore to be the raising stub so any real DB call fails.
+    monkeypatch.setattr(
+        "app.services.cost_governance.DBUsageStore",
+        _RaisingStore,
+    )
+
+    response = client.post(
+        "/api/v1/text-ai/suggest",
+        headers=auth_headers,
+        json={"description": "Found a red backpack near the gate."},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["ok"] is False
+    # On store failure the fail-closed boundary returns budget_breaker_open / disabled.
+    assert body["reason"] == "budget_breaker_open"
+    assert body["source"] == "disabled"
+
+
+def test_vision_ai_route_200_on_store_exception(client, auth_headers, db_session, monkeypatch):
+    """POST /vision/suggest must return HTTP 200 with a deterministic
+    fallback body even when check_governance() raises internally.
+    """
+    monkeypatch.setattr("app.api.routes.vision.get_settings", lambda: _text_ai_settings())
+    monkeypatch.setattr("app.core.config.get_settings", lambda: _text_ai_settings())
+    monkeypatch.setattr(get_settings(), "ai_quota_enabled", True)
+
+    # Patch DBUsageStore to be the raising stub.
+    monkeypatch.setattr(
+        "app.services.cost_governance.DBUsageStore",
+        _RaisingStore,
+    )
+
+    response = client.post(
+        "/api/v1/vision/suggest",
+        headers=auth_headers,
+        files={"file": ("test.png", b"fake-png-data", "image/png")},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["ok"] is False
+    assert body["reason"] == "budget_breaker_open"
+    assert body["source"] == "disabled"
+
+
+# ── M3.3-fix: code-specific daily_call_quota honored ─────────────────────────
+
+def test_code_specific_daily_call_quota_is_honored(db_session, monkeypatch):
+    """When an access code has daily_call_quota=2, the user must be blocked
+    at call #3 even though the global AI_QUOTA_PER_USER_DAILY is set to 5.
+    This verifies that get_user_quota_limit() is wired and used by
+    check_governance() instead of blindly using the global setting.
+    """
+    _enable_quota(monkeypatch)
+    # Global limit is 5 — code-specific limit should override it.
+    monkeypatch.setattr(get_settings(), "ai_quota_per_user_daily", 5)
+    # Budget ceiling is high so it doesn't interfere.
+    monkeypatch.setattr(get_settings(), "ai_budget_daily_ceiling", 100)
+
+    user = _seed_user(db_session)
+    plaintext = "CLF-CODE-QUOTA"
+    # Mint a code with daily_call_quota=2 (lower than the global 5).
+    _seed_access_code(db_session, plaintext, daily_call_quota=2)
+    assert _redeem(db_session, user.id, plaintext) is True
+
+    # Calls 1 and 2 should pass (within code quota of 2).
+    for i in range(2):
+        d = check_governance(user_id=user.id, ip_address="10.0.0.1", db=db_session)
+        assert d.allowed is True, f"Call {i + 1} should be allowed under code quota=2"
+
+    # Call 3 must be blocked by the code-specific quota, not the global limit.
+    d = check_governance(user_id=user.id, ip_address="10.0.0.1", db=db_session)
+    assert d.allowed is False
+    assert d.reason == "quota_exceeded"
+    assert d.source == "fallback"

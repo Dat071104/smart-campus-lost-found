@@ -34,6 +34,8 @@ class UsageStore(Protocol):
 
     def redeem_code(self, *, user_id: UUID, plaintext: str, db: Session) -> bool: ...
 
+    def get_user_quota_limit(self, *, user_id: UUID, db: Session) -> int | None: ...
+
     def check_and_increment_user_quota(
         self, *, user_id: UUID, db: Session
     ) -> int: ...
@@ -66,6 +68,31 @@ class DBUsageStore:
             .first()
         )
         return row is not None
+
+    def get_user_quota_limit(self, *, user_id: UUID, db: Session) -> int | None:
+        """Return the highest daily_call_quota from all active redemptions for the user.
+
+        Returns None if the user has no active redemption (caller should fall back
+        to the global AI_QUOTA_PER_USER_DAILY setting).
+        """
+        now = datetime.now(UTC)
+        rows = (
+            db.query(AccessCode.daily_call_quota)
+            .join(AccessCodeRedemption, AccessCodeRedemption.access_code_id == AccessCode.id)
+            .filter(
+                AccessCodeRedemption.user_id == user_id,
+                AccessCode.active == True,
+            )
+            .filter(
+                (AccessCode.expires_at == None) | (AccessCode.expires_at > now)
+            )
+            .all()
+        )
+        if not rows:
+            return None
+        # Prefer the highest active quota if the user has redeemed multiple codes.
+        return max(r[0] for r in rows)
+
 
     def redeem_code(self, *, user_id: UUID, plaintext: str, db: Session) -> bool:
         code_hash = hashlib.sha256(plaintext.encode()).hexdigest()
