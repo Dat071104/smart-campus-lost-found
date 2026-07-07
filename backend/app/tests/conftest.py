@@ -19,7 +19,7 @@ def client() -> Generator[TestClient, None, None]:
 
 
 @pytest.fixture()
-def db_session() -> Generator[Session, None, None]:
+def db_session(clean_database: None) -> Generator[Session, None, None]:
     session = SessionLocal()
     try:
         yield session
@@ -117,13 +117,13 @@ def get_or_create_third_user_headers(client: TestClient):
 @pytest.fixture(autouse=True)
 def clean_database() -> Generator[None, None, None]:
     with SessionLocal() as session:
-        session.execute(text("TRUNCATE TABLE audit_logs, reports, posts, background_jobs, users, matches, conversations, messages, notifications, post_images RESTART IDENTITY CASCADE"))
+        session.execute(text("TRUNCATE TABLE access_code_redemptions, audit_logs, reports, posts, background_jobs, matches, conversations, messages, notifications, post_images, access_codes, usage_records, global_usage, ip_rate_log, users RESTART IDENTITY CASCADE"))
         session.commit()
 
     yield
 
     with SessionLocal() as session:
-        session.execute(text("TRUNCATE TABLE audit_logs, reports, posts, background_jobs, users, matches, conversations, messages, notifications, post_images RESTART IDENTITY CASCADE"))
+        session.execute(text("TRUNCATE TABLE access_code_redemptions, audit_logs, reports, posts, background_jobs, matches, conversations, messages, notifications, post_images, access_codes, usage_records, global_usage, ip_rate_log, users RESTART IDENTITY CASCADE"))
         session.commit()
 
 

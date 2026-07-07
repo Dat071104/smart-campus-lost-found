@@ -71,6 +71,15 @@ class Settings(BaseSettings):
         default="api.deepseek.com", alias="AI_EGRESS_ALLOWED_HOSTS"
     )
 
+    # Phase M3.3 - AI cost governance (default-OFF like RATE_LIMIT_ENABLED)
+    ai_quota_enabled: bool = Field(default=False, alias="AI_QUOTA_ENABLED")
+    ai_quota_per_user_daily: int = Field(default=20, alias="AI_QUOTA_PER_USER_DAILY")
+    ai_budget_daily_ceiling: int = Field(default=1000, alias="AI_BUDGET_DAILY_CEILING")
+    ai_ip_rate_limit: str = Field(default="30/minute", alias="AI_IP_RATE_LIMIT")
+    ai_estimated_cost_per_call: float = Field(
+        default=0.0001, alias="AI_ESTIMATED_COST_PER_CALL"
+    )
+
     @model_validator(mode="after")
     def _fail_fast_on_insecure_production_secret(self) -> "Settings":
         if (

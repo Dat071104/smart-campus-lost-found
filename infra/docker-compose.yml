@@ -37,6 +37,11 @@ services:
       LOCAL_AI_TIMEOUT: ${LOCAL_AI_TIMEOUT:-12.0}
       LOCAL_AI_URL: ${LOCAL_AI_URL:-http://host.docker.internal:11434}
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      AI_QUOTA_ENABLED: ${AI_QUOTA_ENABLED:-false}
+      AI_QUOTA_PER_USER_DAILY: ${AI_QUOTA_PER_USER_DAILY:-20}
+      AI_BUDGET_DAILY_CEILING: ${AI_BUDGET_DAILY_CEILING:-1000}
+      AI_IP_RATE_LIMIT: ${AI_IP_RATE_LIMIT:-30/minute}
+      AI_ESTIMATED_COST_PER_CALL: ${AI_ESTIMATED_COST_PER_CALL:-0.0001}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request, sys; urllib.request.urlopen('http://localhost:8000/api/v1/health'); sys.exit(0)"]
       interval: 15s

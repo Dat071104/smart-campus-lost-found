@@ -3,13 +3,16 @@ from __future__ import annotations
 import logging
 import time
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
+from sqlalchemy.orm import Session
 
 from app.api.deps.auth import get_current_user
 from app.core.ai_availability import ai_features_enabled
 from app.core.config import get_settings
+from app.db.session import get_db
 from app.models.user import User
 from app.schemas.text_ai import TextSuggestionRequest, TextSuggestionResponse
+from app.services.cost_governance import check_governance
 from app.services.local_ai_category_gateway import CategorySuggestionRequest, suggest_category_ai
 from app.services.sanitizer import contains_raw_pii, sanitize_text
 
@@ -21,7 +24,9 @@ logger = logging.getLogger(__name__)
 @router.post("/suggest", response_model=TextSuggestionResponse)
 async def suggest_from_text(
     payload: TextSuggestionRequest,
+    request: Request,
     current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ) -> TextSuggestionResponse:
     settings = get_settings()
     if not ai_features_enabled(settings):
@@ -31,6 +36,21 @@ async def suggest_from_text(
             description="",
             source="disabled",
             reason="disabled",
+            latency_ms=None,
+        )
+
+    governance = check_governance(
+        user_id=current_user.id,
+        ip_address=request.client.host if request.client else "unknown",
+        db=db,
+    )
+    if not governance.allowed:
+        return TextSuggestionResponse(
+            ok=False,
+            category="",
+            description="",
+            source=governance.source,
+            reason=governance.reason,
             latency_ms=None,
         )
 

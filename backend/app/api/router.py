@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 
 from app.api.routes import (
+    access_codes,
     admin,
     auth,
     capabilities,
@@ -23,6 +24,7 @@ router.include_router(health.router, tags=["health"])
 router.include_router(capabilities.router, tags=["capabilities"])
 router.include_router(auth.router, tags=["auth"])
 router.include_router(admin.router, tags=["admin"])
+router.include_router(access_codes.router, tags=["access_codes"])
 router.include_router(posts.router, tags=["posts"])
 router.include_router(match_candidates.router, tags=["match_candidates"])
 router.include_router(conversations.router, tags=["conversations"])
@@ -37,6 +39,7 @@ versioned_router.include_router(health.router, tags=["health"])
 versioned_router.include_router(capabilities.router, tags=["capabilities"])
 versioned_router.include_router(auth.router, tags=["auth"])
 versioned_router.include_router(admin.router, tags=["admin"])
+versioned_router.include_router(access_codes.router, tags=["access_codes"])
 versioned_router.include_router(posts.router, tags=["posts"])
 versioned_router.include_router(match_candidates.router, tags=["match_candidates"])
 versioned_router.include_router(conversations.router, tags=["conversations"])

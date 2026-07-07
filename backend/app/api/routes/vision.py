@@ -3,13 +3,16 @@ from __future__ import annotations
 import logging
 import time
 
-from fastapi import APIRouter, Depends, File, UploadFile
+from fastapi import APIRouter, Depends, File, Request, UploadFile
+from sqlalchemy.orm import Session
 
 from app.api.deps.auth import get_current_user
 from app.core.ai_availability import ai_features_enabled
 from app.core.config import get_settings
+from app.db.session import get_db
 from app.models.user import User
 from app.schemas.vision import VisionSuggestionResponse
+from app.services.cost_governance import check_governance
 from app.services.images import read_and_validate_upload
 from app.services.ocr_gateway import extract_text_from_image
 from app.services.vision_gateway import VisionSuggestionRequest, suggest_vision_autofill
@@ -22,8 +25,10 @@ logger = logging.getLogger(__name__)
 
 @router.post("/suggest", response_model=VisionSuggestionResponse)
 async def suggest_from_image(
+    request: Request,
     file: UploadFile = File(...),
     current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ) -> VisionSuggestionResponse:
     settings = get_settings()
     if not ai_features_enabled(settings):
@@ -33,6 +38,21 @@ async def suggest_from_image(
             description="",
             source="disabled",
             reason="disabled",
+            latency_ms=None,
+        )
+
+    governance = check_governance(
+        user_id=current_user.id,
+        ip_address=request.client.host if request.client else "unknown",
+        db=db,
+    )
+    if not governance.allowed:
+        return VisionSuggestionResponse(
+            ok=False,
+            category="",
+            description="",
+            source=governance.source,
+            reason=governance.reason,
             latency_ms=None,
         )
 

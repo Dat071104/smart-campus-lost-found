@@ -39,3 +39,4 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     posts = relationship("Post", back_populates="owner")
     submitted_reports = relationship("Report", back_populates="reporter")
     audit_logs = relationship("AuditLog", back_populates="actor")
+    access_code_redemptions = relationship("AccessCodeRedemption", back_populates="user")
