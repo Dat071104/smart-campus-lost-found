@@ -19,9 +19,10 @@ This is **production-structure proof via Compose**, not a real cloud deployment:
 - HTTP listener on `PROXY_HTTP_PORT` (default `8080`) redirects to HTTPS
 - HTTPS listener on `PROXY_HTTPS_PORT` (default `8443`) uses `tls internal`
 - `/api/*` and `/health*` are proxied to `backend:8000`
-- all other traffic is proxied to `frontend:5173`
-- Caddy forwards websocket traffic, which keeps the Vite dev path compatible
-  with proxied HMR in the default case
+- all other traffic is proxied to `frontend:8080` (nginx serving the production
+  static build; this is the M3.5 multi-stage Docker image, not the old Vite
+  dev server)
+- Caddy forwards websocket traffic
 
 ## Environment knobs
 
@@ -90,9 +91,15 @@ local smoke:
 - `Referrer-Policy: strict-origin-when-cross-origin`
 - `Permissions-Policy: camera=(self), microphone=(), geolocation=()`
 
-`Content-Security-Policy` is intentionally **deferred**. The data shows a
-broken CSP on a Vite dev server is worse than an honest deferral, so CSP stays
-on the later security-review track.
+`Content-Security-Policy` is **shipped** in the Caddyfile (added in the
+security-review closeout, commit `0f2f31c`). The shipped policy:
+- Allows `script-src 'self'` (no `unsafe-inline` / `unsafe-eval`).
+- Retains `style-src 'self' 'unsafe-inline'` for legitimate inline styles.
+- Verified zero browser console CSP violations against the production
+  static build served through nginx.
+
+> **Note**: The CSP applies to the **proxy profile only**. The default
+> Compose path (no proxy) does not add CSP headers.
 
 ## Non-goals
 

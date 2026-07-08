@@ -1,9 +1,11 @@
+import logging
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session, joinedload
 
 from app.api.deps.auth import require_admin
+from app.core.config import get_settings
 from app.core.errors import ApiException
 from app.db.session import get_db
 from app.models.audit_log import AuditLog
@@ -16,6 +18,8 @@ from app.schemas.admin import (
     AdminReportPostSummary,
     AdminReportQueueItem,
 )
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/admin")
 
@@ -116,6 +120,73 @@ def admin_health(_: User = Depends(require_admin)) -> dict[str, str]:
     return {
         "status": "ok",
         "scope": "admin",
+    }
+
+
+def _probe_redis_for_admin() -> str:
+    """Returns 'ok', 'unavailable', or 'not_configured' based on current config."""
+    settings = get_settings()
+    if settings.ai_store_backend != "redis":
+        return "not_configured"
+    try:
+        import redis as redis_lib  # noqa: PLC0415
+
+        client = redis_lib.Redis.from_url(
+            settings.redis_url,
+            socket_timeout=settings.redis_socket_timeout,
+        )
+        client.ping()
+        client.close()
+        return "ok"
+    except Exception:
+        logger.warning("Admin governance probe: Redis ping failed.")
+        return "unavailable"
+
+
+@router.get("/governance-status")
+def admin_governance_status(
+    db: Session = Depends(get_db),
+    _: User = Depends(require_admin),
+) -> dict:
+    """Report current AI governance store configuration and health.
+
+    Returns the active store backend, Redis connectivity status,
+    and a summary of today's global budget usage. Requires admin auth.
+    """
+    settings = get_settings()
+    redis_status = _probe_redis_for_admin()
+    budget_today_count = 0
+    budget_today_cost = 0.0
+
+    if settings.ai_store_backend == "redis" and redis_status == "ok":
+        from app.services.redis_usage_store import (  # noqa: PLC0415
+            get_global_budget_snapshot,
+        )
+
+        snapshot = get_global_budget_snapshot()
+        if snapshot is not None:
+            budget_today_count, budget_today_cost = snapshot
+    else:
+        from datetime import UTC, datetime  # noqa: PLC0415
+
+        from app.models.usage_record import GlobalUsage  # noqa: PLC0415
+
+        today = datetime.now(UTC).strftime("%Y-%m-%d")
+        global_row = (
+            db.query(GlobalUsage)
+            .filter(GlobalUsage.date == today)
+            .first()
+        )
+        budget_today_count = global_row.call_count if global_row else 0
+        budget_today_cost = round(global_row.estimated_cost, 6) if global_row else 0.0
+
+    return {
+        "store_backend": settings.ai_store_backend,
+        "quota_enabled": settings.ai_quota_enabled,
+        "redis": redis_status,
+        "budget_daily_ceiling": settings.ai_budget_daily_ceiling,
+        "budget_today_count": budget_today_count,
+        "budget_today_cost": budget_today_cost,
     }
 
 

@@ -35,7 +35,7 @@ Use this checklist to verify completeness before submission.
       services
 - [ ] DB is healthy (`pg_isready`)
 - [ ] Backend is healthy (`/api/v1/health` returns 200)
-- [ ] Frontend is reachable (HTTP 200 on port 5173)
+- [ ] Frontend is reachable (HTTP 200 on port 8080)
 - [ ] Migrations run inside container
 - [ ] Demo seed runs inside container
 

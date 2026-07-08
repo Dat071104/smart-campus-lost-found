@@ -9,7 +9,7 @@ export default defineConfig({
   reporter: [["list"]],
   outputDir: "e2e-results/compose-smoke",
   use: {
-    baseURL: "http://localhost:5173",
+    baseURL: "http://localhost:8080",
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
     video: "retain-on-failure"

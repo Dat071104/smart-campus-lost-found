@@ -4,12 +4,14 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.security import hash_password
 from app.models.audit_log import AuditLog
 from app.models.enums import Locale, PostStatus, ReportStatus, UserRole
 from app.models.post import Post
 from app.models.report import Report
 from app.models.user import User
+from app.services.usage_store import DBUsageStore
 
 
 RAW_NAME = "Nguyễn Văn An"
@@ -322,3 +324,53 @@ class TestPhase12AdminModeration:
         )
         assert invalid_restore.status_code == 400
         assert invalid_restore.json()["error_code"] == "invalid_report_status"
+
+    def test_non_admin_cannot_read_governance_status(
+        self,
+        client,
+        auth_headers,
+    ) -> None:
+        response = client.get("/api/v1/admin/governance-status", headers=auth_headers)
+        assert response.status_code == 403
+
+    def test_admin_can_read_governance_status_for_db_backend(
+        self,
+        client,
+        db_session,
+    ) -> None:
+        admin_headers = self._create_admin_headers(client, db_session)
+        DBUsageStore().check_and_increment_global_budget(db=db_session)
+
+        response = client.get("/api/v1/admin/governance-status", headers=admin_headers)
+
+        assert response.status_code == 200
+        body = response.json()
+        assert body["store_backend"] == "db"
+        assert body["redis"] == "not_configured"
+        assert body["budget_today_count"] == 1
+        assert body["budget_today_cost"] > 0
+
+    def test_admin_governance_status_reads_redis_snapshot_when_selected(
+        self,
+        client,
+        db_session,
+        monkeypatch,
+    ) -> None:
+        admin_headers = self._create_admin_headers(client, db_session)
+        monkeypatch.setattr(get_settings(), "ai_store_backend", "redis")
+        monkeypatch.setattr(get_settings(), "ai_quota_enabled", True)
+        monkeypatch.setattr("app.api.routes.admin._probe_redis_for_admin", lambda: "ok")
+        monkeypatch.setattr(
+            "app.services.redis_usage_store.get_global_budget_snapshot",
+            lambda: (7, 0.0007),
+        )
+
+        response = client.get("/api/v1/admin/governance-status", headers=admin_headers)
+
+        assert response.status_code == 200
+        body = response.json()
+        assert body["store_backend"] == "redis"
+        assert body["quota_enabled"] is True
+        assert body["redis"] == "ok"
+        assert body["budget_today_count"] == 7
+        assert body["budget_today_cost"] == 0.0007

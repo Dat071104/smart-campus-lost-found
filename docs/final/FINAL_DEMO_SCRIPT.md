@@ -40,7 +40,7 @@ docker compose -f infra/docker-compose.yml exec db pg_isready -U postgres -d cam
 docker compose -f infra/docker-compose.yml exec backend python -m alembic upgrade head
 docker compose -f infra/docker-compose.yml exec backend python -m alembic current
 curl http://localhost:8000/api/v1/health
-curl -s -o /dev/null -w "%{http_code}" http://localhost:5173
+curl -s -o /dev/null -w "%{http_code}" http://localhost:8080
 ```
 
 Expected:
@@ -112,7 +112,7 @@ Expected: Admin can see 1 open report.
 
 ## Step 5: Browser Walkthrough (Recommended Path)
 
-Open `http://localhost:5173` in a browser.
+Open `http://localhost:8080` in a browser.
 
 ### 5a. Public Feed (no login required)
 - Navigate to the feed.

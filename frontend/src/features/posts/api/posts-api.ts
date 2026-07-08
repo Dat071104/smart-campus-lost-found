@@ -419,7 +419,7 @@ export function uploadConversationImage(
  * No raw path is exposed to the client.
  */
 export function getImageUrl(imageId: string): string {
-  const apiBase = (import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000").replace(/\/$/, "");
+  const apiBase = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
   return `${apiBase}/api/v1/images/${imageId}`;
 }
 

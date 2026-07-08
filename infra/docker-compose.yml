@@ -1,4 +1,19 @@
 services:
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    profiles: ["redis"]
+    # Redis is optional — the default AI_STORE_BACKEND is "db" (no Redis needed).
+    # To enable Redis-backed governance counters:
+    #   docker compose -f infra/docker-compose.yml --profile redis up -d
+    #   AI_STORE_BACKEND=redis
+
   db:
     image: pgvector/pgvector:pg16
     environment:
@@ -42,6 +57,9 @@ services:
       AI_BUDGET_DAILY_CEILING: ${AI_BUDGET_DAILY_CEILING:-1000}
       AI_IP_RATE_LIMIT: ${AI_IP_RATE_LIMIT:-30/minute}
       AI_ESTIMATED_COST_PER_CALL: ${AI_ESTIMATED_COST_PER_CALL:-0.0001}
+      AI_STORE_BACKEND: ${AI_STORE_BACKEND:-db}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      REDIS_SOCKET_TIMEOUT: ${REDIS_SOCKET_TIMEOUT:-3.0}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request, sys; urllib.request.urlopen('http://localhost:8000/api/v1/health'); sys.exit(0)"]
       interval: 15s
@@ -55,18 +73,27 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      redis:
+        condition: service_started
+        required: false
 
   frontend:
     build:
       context: ../frontend
     environment:
       VITE_API_BASE_URL: ""
-      VITE_PROXY_TARGET: ${VITE_PROXY_TARGET:-http://backend:8000}
-      VITE_HMR_PROTOCOL: ${VITE_HMR_PROTOCOL:-}
-      VITE_HMR_HOST: ${VITE_HMR_HOST:-}
-      VITE_HMR_CLIENT_PORT: ${VITE_HMR_CLIENT_PORT:-}
+    # nginx listens on container port 8080.
+    # Default (no proxy profile): FRONTEND_PORT=8080 → localhost:8080 direct access.
+    # With --profile proxy: set FRONTEND_PORT=8081 (any free port != PROXY_HTTP_PORT)
+    # to avoid a host-port bind conflict with the reverse-proxy service.
     ports:
-      - "${FRONTEND_PORT:-5173}:5173"
+      - "${FRONTEND_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:8080/ -o /dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
     depends_on:
       backend:
         condition: service_healthy
@@ -89,7 +116,7 @@ services:
       backend:
         condition: service_healthy
       frontend:
-        condition: service_started
+        condition: service_healthy
 
 volumes:
   db_data:

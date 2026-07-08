@@ -4,6 +4,8 @@ from typing import Literal
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+SUPPORTED_STORE_BACKENDS = {"db", "redis"}
+
 INSECURE_DEFAULT_JWT_SECRET_KEY = "change-me-in-local-env-please-use-32-plus"
 PRODUCTION_APP_ENVS = {"production", "prod"}
 SUPPORTED_LOG_LEVELS = {"CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG"}
@@ -80,6 +82,11 @@ class Settings(BaseSettings):
         default=0.0001, alias="AI_ESTIMATED_COST_PER_CALL"
     )
 
+    # Phase M3.5C — store backend selection for governance counters
+    ai_store_backend: str = Field(default="db", alias="AI_STORE_BACKEND")
+    redis_url: str = Field(default="redis://redis:6379/0", alias="REDIS_URL")
+    redis_socket_timeout: float = Field(default=3.0, alias="REDIS_SOCKET_TIMEOUT")
+
     @model_validator(mode="after")
     def _fail_fast_on_insecure_production_secret(self) -> "Settings":
         if (
@@ -91,6 +98,15 @@ class Settings(BaseSettings):
                 f"'{self.app_env}'; refusing to start with the insecure default."
             )
         return self
+
+    @field_validator("ai_store_backend", mode="before")
+    @classmethod
+    def _validate_store_backend(cls, value: str) -> str:
+        normalized = str(value).strip().lower()
+        if normalized not in SUPPORTED_STORE_BACKENDS:
+            allowed = ", ".join(sorted(SUPPORTED_STORE_BACKENDS))
+            raise ValueError(f"AI_STORE_BACKEND must be one of: {allowed}")
+        return normalized
 
     @field_validator("log_level", mode="before")
     @classmethod

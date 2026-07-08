@@ -11,8 +11,8 @@ They are organized by severity and context.
 
 | Limitation | Impact | Mitigation |
 |-----------|--------|-----------|
-| Frontend runs Vite dev server | Not performance-optimized; no code minification in dev mode | Acceptable for demo; production path deferred |
-| Reverse proxy + local TLS available via Compose `proxy` profile (Caddy, self-signed cert, CSP) | Dev-server topology: Vite HMR requires `unsafe-inline`/`unsafe-eval` in CSP script-src; not a production static-build CSP | Acceptable for demo; stricter CSP requires a production frontend build (future work) |
+| Frontend serves production static build via nginx (non-root, port 8080) | Production-grade static serving; no Vite dev server in Compose | M3.5 resolved; nginx with SPA fallback + immutable caching |
+| Reverse proxy + local TLS available via Compose `proxy` profile (Caddy, self-signed cert, CSP) | Production build removes the need for Vite HMR CSP exceptions; `script-src 'self'` is now strict. `style-src 'unsafe-inline'` retained for legitimate inline styles. | M3.5 resolved; no `unsafe-inline`/`unsafe-eval` in `script-src` for production |
 | No persistent upload volume | Uploads lost on container recreate | Documented; production would mount a host volume |
 | Local AI depends on host Ollama | Mode 1 requires a separately running service | Mode 0 is the default; Mode 1 is demo-only |
 
@@ -53,7 +53,7 @@ They are organized by severity and context.
 
 | Feature | Reason for Deferral | Status |
 |---------|-------------------|--------|
-| Production frontend build + stricter CSP (drop unsafe-inline/eval) | Dev-server topology with proxy profile is demo-grade; production static build not yet implemented | Future work (M3.5) |
+| Production frontend build + stricter CSP | Completed in M3.5: nginx production build, non-root, CSP script-src tightened | Resolved |
 | AI title suggestion | Manual review quality blockers (D0.6) | Deferred |
 | AI public rewrite | Manual review quality blockers (D0.6) | Deferred |
 | AI soft-PII detection | Manual review retention/blocked items (D0.6) | Deferred |

@@ -107,7 +107,7 @@ Detailed in `DEPLOYMENT_APPENDIX.md`:
 
 ### Excluded from This Submission
 
-- Production frontend static build with stricter CSP (current proxy profile uses Vite dev-server with `unsafe-inline`/`unsafe-eval`; Caddy reverse proxy + local TLS are available but demo-grade).
+- Production frontend static build with nginx same-origin API proxy (shipped in M3.5; Caddy reverse proxy + local TLS via `--profile proxy` are available and verified). CSP (`script-src 'self'`, no `unsafe-inline`/`unsafe-eval`) is shipped in the proxy profile (commit `0f2f31c`).
 - AI rewrite, title suggestion, or soft-PII detection in runtime.
 - Automated pixel redaction, AI auto-redaction, or true pixel-vision (manual image redaction editor + local Tesseract OCR are integrated; automated mask suggestion is Future/R&D).
 - AI moderation, AI matching authority, or AI safety decisions.

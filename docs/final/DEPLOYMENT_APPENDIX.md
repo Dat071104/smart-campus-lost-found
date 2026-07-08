@@ -10,8 +10,8 @@ hardened deployment.
 ```
 ┌──────────┐     ┌──────────┐     ┌──────────┐
 │   DB     │◄────│ Backend  │◄────│ Frontend │
-│ pgvector │     │ FastAPI  │     │ Vite Dev │
-│ :5432    │     │ :8000    │     │ :5173    │
+│ pgvector │     │ FastAPI  │     │ nginx    │
+│ :5432    │     │ :8000    │     │ :8080    │
 └──────────┘     └──────────┘     └──────────┘
      ▲                               ▲
      │  healthcheck                  │  same-origin proxy
@@ -27,7 +27,7 @@ Startup chain: `db (healthy) → backend (healthy) → frontend (started)`
 |---------|-------|------------|------|-------------|
 | `db` | `pgvector/pgvector:pg16` | PostgreSQL 16 + pgvector | 5432 | `pg_isready` |
 | `backend` | `./backend/Dockerfile` | uvicorn on `0.0.0.0:8000` | 8000 | HTTP GET `/api/v1/health` |
-| `frontend` | `./frontend/Dockerfile` | Vite dev server with proxy | 5173 | Host/browser reachability |
+| `frontend` | `./frontend/Dockerfile` | nginx production static build | 8080 | Host/browser reachability |
 
 ## Quick Start
 
@@ -38,7 +38,7 @@ cp .env.example .env
 docker compose -f infra/docker-compose.yml up -d --build
 docker compose -f infra/docker-compose.yml exec backend python -m alembic upgrade head
 curl http://localhost:8000/api/v1/health
-curl -s -o /dev/null -w "%{http_code}" http://localhost:5173
+curl -s -o /dev/null -w "%{http_code}" http://localhost:8080
 docker compose -f infra/docker-compose.yml exec backend python scripts/demo_seed.py --reset
 ```
 
@@ -47,8 +47,8 @@ docker compose -f infra/docker-compose.yml exec backend python scripts/demo_seed
 The frontend Docker path uses same-origin browser requests:
 
 - `VITE_API_BASE_URL=""` inside Compose (relative URL resolution).
-- Vite dev server proxies `/api` and `/health` to `http://backend:8000`.
-- No CORS middleware needed — all browser traffic is on `localhost:5173`.
+- nginx serves the production static build directly; API calls use relative URLs.
+- No CORS middleware needed — all browser traffic is on `localhost:8080`.
 
 ## Data Persistence
 
@@ -80,7 +80,7 @@ docker compose -f infra/docker-compose.yml exec db pg_isready -U postgres -d cam
 docker compose -f infra/docker-compose.yml exec backend python -m alembic upgrade head
 docker compose -f infra/docker-compose.yml exec backend python -m alembic current
 curl http://localhost:8000/api/v1/health
-curl -s -o /dev/null -w "%{http_code}" http://localhost:5173
+curl -s -o /dev/null -w "%{http_code}" http://localhost:8080
 docker compose -f infra/docker-compose.yml exec backend python scripts/demo_seed.py --reset
 ```
 
@@ -104,7 +104,7 @@ node node_modules/@playwright/test/cli.js test -c playwright.compose-smoke.confi
 This config:
 - Does not run Phase 12C global DB reset
 - Does not launch its own web servers
-- Points at the running Compose stack at `http://localhost:5173`
+- Points at the running Compose stack at `http://localhost:8080`
 
 ## Verification Order Rule
 
@@ -117,7 +117,7 @@ docker compose -f infra/docker-compose.yml exec backend python scripts/demo_seed
 
 ## Limitations (Deployment)
 
-- Frontend runs Vite dev server, not a hardened production build.
+- Frontend serves production static build via nginx (non-root) on port 8080.
 - Upload persistence is ephemeral (no host volume mount).
 - A reverse proxy + local TLS (Caddy, self-signed cert, HTTP→HTTPS redirect, CSP headers) is available via the Compose `proxy` profile (`docker compose --profile proxy up`). The default profile runs without it for simplified demo startup.
 - Playwright E2E runs against host browser, not in Docker.

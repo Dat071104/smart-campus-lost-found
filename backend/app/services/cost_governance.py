@@ -25,6 +25,31 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.services.usage_store import DBUsageStore, UsageStore
 
+# Lazy import for RedisUsageStore so the module can be imported without redis
+# installed (pytest without dev extras will use DBUsageStore, which is the default).
+_RedisUsageStoreClass = None  # type: ignore[assignment]
+
+
+def _get_redis_store():
+    global _RedisUsageStoreClass
+    if _RedisUsageStoreClass is None:
+        from app.services.redis_usage_store import (  # noqa: PLC0415
+            RedisUsageStore,
+        )
+
+        _RedisUsageStoreClass = RedisUsageStore
+    return _RedisUsageStoreClass()
+
+
+def _resolve_store(store: UsageStore | None) -> UsageStore:
+    """Return the correct UsageStore based on settings when no store is injected."""
+    if store is not None:
+        return store
+    settings = get_settings()
+    if settings.ai_store_backend == "redis":
+        return _get_redis_store()
+    return DBUsageStore()
+
 logger = logging.getLogger(__name__)
 
 
@@ -63,7 +88,7 @@ def check_governance(
     if not settings.ai_quota_enabled:
         return GovernanceDecision.ok()
 
-    _store = store or DBUsageStore()
+    _store = _resolve_store(store)
 
     try:
         return _run_governance_checks(

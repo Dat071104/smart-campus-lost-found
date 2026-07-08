@@ -19,7 +19,7 @@ docker compose -f infra/docker-compose.yml exec db pg_isready -U postgres -d cam
 docker compose -f infra/docker-compose.yml exec backend python -m alembic upgrade head
 docker compose -f infra/docker-compose.yml exec backend python -m alembic current
 curl http://localhost:8000/api/v1/health
-curl -s -o /dev/null -w "%{http_code}" http://localhost:5173
+curl -s -o /dev/null -w "%{http_code}" http://localhost:8080
 docker compose -f infra/docker-compose.yml exec backend python scripts/demo_seed.py --reset
 ```
 
@@ -45,7 +45,7 @@ This config:
 
 - does not run the Phase 12C global DB reset
 - does not launch its own backend/frontend web servers
-- points at the already-running Compose frontend on `http://localhost:5173`
+- points at the already-running Compose frontend on `http://localhost:8080`
 
 For the opt-in proxy profile, run the same smoke through HTTPS:
 
@@ -90,7 +90,7 @@ dataset.
 
 ## Risks
 
-- This still uses the Vite dev server, not a hardened production frontend.
+- Frontend serves a production static build via nginx (non-root) on port 8080.
 - Upload persistence survives normal Compose restarts and recreates on one
   host, but it is still only a local Docker volume, not object storage.
 - Public API proof here confirms private fields are absent, not that every

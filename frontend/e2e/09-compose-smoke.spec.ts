@@ -9,7 +9,15 @@ test.describe("Compose smoke", () => {
     // The feed is ordered newest-first and paginated; when the whole suite runs,
     // dozens of test-created posts push the demo posts off page 1. Search for the
     // demo marker so this assertion is independent of how much other data exists.
+    const filteredPostsResponse = page.waitForResponse((response) => {
+      return (
+        response.ok() &&
+        response.url().includes("/api/v1/posts") &&
+        response.url().includes("keyword=FAKE+DEMO")
+      );
+    });
     await page.getByPlaceholder("Search keywords...").fill("FAKE DEMO");
+    await filteredPostsResponse;
     await expect(page.getByText("FAKE DEMO").first()).toBeVisible();
   });
 
