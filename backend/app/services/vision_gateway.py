@@ -19,6 +19,8 @@ logger = logging.getLogger(__name__)
 VisionSource = Literal["ai", "fallback", "disabled"]
 LocalAIMode = Literal["disabled", "local_demo", "internal_server"]
 DEFAULT_CATEGORY_CANDIDATES = tuple(enum_values(PostCategory))
+# Hosted pixel-capable vision providers eligible for automatic local final fallback.
+HOSTED_PIXEL_VISION_PROVIDERS = frozenset({"glm", "gemini"})
 
 
 class VisionSuggestionResult(TypedDict):
@@ -72,6 +74,14 @@ class VisionSettings(Protocol):
     local_ai_timeout_ms: int
     local_ai_model_path: str | None
     local_ai_url: str
+
+
+@dataclass(frozen=True)
+class _VisionAttempt:
+    provider: str
+    model: str
+    url: str
+    model_path: str | None
 
 
 class HttpVisionClient:
@@ -189,20 +199,33 @@ def suggest_vision_autofill(
             latency_ms=None,
         )
 
-    provider_name = _resolve_vision_provider(settings)
+    # Injected clients keep a single-attempt path so unit tests stay deterministic.
+    if client is not None:
+        provider_name = _resolve_vision_provider(settings)
+        return _run_vision_attempt(
+            request,
+            client=client,
+            settings=settings,
+            attempt=_VisionAttempt(
+                provider=provider_name,
+                model=_resolve_vision_model(settings),
+                url=_resolve_vision_url(settings),
+                model_path=_resolve_vision_model_path(settings),
+            ),
+        )
 
-    # --- M3.4 Option A: OCR-to-DeepSeek text path ---
-    # When provider=deepseek, the hosted path requires sanitized OCR text.
-    # If no OCR text is available, we cannot call DeepSeek — fail clean.
-    if provider_name == "deepseek" and client is None:
-        if not request.ocr_text:
+    last_failure: VisionSuggestionResult | None = None
+    for attempt in _build_vision_provider_chain(settings):
+        # --- M3.4 Option A: OCR-to-DeepSeek text path ---
+        # When provider=deepseek, the hosted path requires sanitized OCR text.
+        if attempt.provider == "deepseek" and not request.ocr_text:
             _log_result(
                 mode=mode,
                 source="fallback",
                 reason="fallback_ocr_empty",
                 latency_ms=None,
             )
-            return _result(
+            last_failure = _result(
                 ok=False,
                 category="",
                 description="",
@@ -210,28 +233,65 @@ def suggest_vision_autofill(
                 reason="fallback_ocr_empty",
                 latency_ms=None,
             )
-        # Build a text-reasoning prompt that embeds the sanitized OCR text.
+            # Do not chain further from an empty-OCR DeepSeek primary; other
+            # providers would use pixel prompts and may be unintended.
+            if attempt.provider == _resolve_vision_provider(settings):
+                return last_failure
+            continue
+
+        result = _run_vision_attempt(
+            request,
+            client=_select_client(attempt.provider),
+            settings=settings,
+            attempt=attempt,
+        )
+        if result["ok"]:
+            return result
+        last_failure = result
+
+    return last_failure or _result(
+        ok=False,
+        category="",
+        description="",
+        source="fallback",
+        reason="fallback_ai_error",
+        latency_ms=None,
+    )
+
+
+def _run_vision_attempt(
+    request: VisionSuggestionRequest,
+    *,
+    client: VisionAIClient,
+    settings: VisionSettings,
+    attempt: _VisionAttempt,
+) -> VisionSuggestionResult:
+    mode = settings.local_ai_mode
+
+    if attempt.provider == "deepseek":
         prompt = _build_deepseek_prompt(
             locale=request.locale,
             category_candidates=DEFAULT_CATEGORY_CANDIDATES,
             ocr_text=request.ocr_text,
         )
     else:
-        prompt = _build_prompt(locale=request.locale, category_candidates=DEFAULT_CATEGORY_CANDIDATES)
+        prompt = _build_prompt(
+            locale=request.locale,
+            category_candidates=DEFAULT_CATEGORY_CANDIDATES,
+        )
 
-    ai_client: VisionAIClient = client or _select_client(provider_name)
     started = time.perf_counter()
 
     try:
-        raw_output = ai_client.generate_vision_output(
+        raw_output = client.generate_vision_output(
             prompt=prompt,
             image_bytes=request.image_bytes,
             image_mime_type=request.image_mime_type,
             timeout_ms=_resolve_vision_timeout_ms(settings),
             mode=mode,
-            model=_resolve_vision_model(settings),
-            model_path=_resolve_vision_model_path(settings),
-            url=_resolve_vision_url(settings),
+            model=attempt.model,
+            model_path=attempt.model_path,
+            url=attempt.url,
         )
     except TimeoutError:
         latency_ms = _elapsed_ms(started)
@@ -259,7 +319,11 @@ def suggest_vision_autofill(
         latency_ms = _elapsed_ms(started)
         logger.exception(
             "Vision AI request failed.",
-            extra={"mode": mode, "latency_ms": latency_ms},
+            extra={
+                "mode": mode,
+                "latency_ms": latency_ms,
+                "vision_provider": attempt.provider,
+            },
         )
         return _result(
             ok=False,
@@ -326,6 +390,62 @@ def suggest_vision_autofill(
         assistant_hint=assistant_hint,
         missing_fields=missing_fields,
     )
+
+
+def _build_vision_provider_chain(settings: VisionSettings) -> list[_VisionAttempt]:
+    """Build primary → configured hosted fallback → final local ollama chain.
+
+    Local final fallback is only appended when a hosted pixel provider
+    (glm/gemini) is already on the chain, so pure-local and unknown-provider
+    paths keep prior fail-closed behavior.
+    """
+    primary = _VisionAttempt(
+        provider=_resolve_vision_provider(settings),
+        model=_resolve_vision_model(settings),
+        url=_resolve_vision_url(settings),
+        model_path=_resolve_vision_model_path(settings),
+    )
+    chain: list[_VisionAttempt] = [primary]
+    used = {primary.provider}
+
+    fallback_provider = getattr(settings, "ai_vision_fallback_provider", None)
+    if isinstance(fallback_provider, str) and fallback_provider.strip():
+        fb_provider = fallback_provider.strip().lower()
+        if fb_provider not in used:
+            fb_model = getattr(settings, "ai_vision_fallback_model", None)
+            fb_url = getattr(settings, "ai_vision_fallback_url", None)
+            chain.append(
+                _VisionAttempt(
+                    provider=fb_provider,
+                    model=(
+                        str(fb_model).strip()
+                        if isinstance(fb_model, str) and fb_model.strip()
+                        else getattr(settings, "local_ai_model", "gemma3:4b")
+                    ),
+                    url=(
+                        str(fb_url).strip()
+                        if isinstance(fb_url, str) and fb_url.strip()
+                        else getattr(settings, "local_ai_url", "http://localhost:11434")
+                    ),
+                    model_path=None,
+                )
+            )
+            used.add(fb_provider)
+
+    if any(provider in HOSTED_PIXEL_VISION_PROVIDERS for provider in used):
+        local_provider = (getattr(settings, "local_ai_provider", None) or "ollama").strip().lower()
+        if local_provider and local_provider not in used:
+            if local_provider not in HOSTED_PIXEL_VISION_PROVIDERS and local_provider != "deepseek":
+                chain.append(
+                    _VisionAttempt(
+                        provider=local_provider,
+                        model=getattr(settings, "local_ai_model", "gemma3:4b"),
+                        url=getattr(settings, "local_ai_url", "http://localhost:11434"),
+                        model_path=getattr(settings, "local_ai_model_path", None),
+                    )
+                )
+
+    return chain
 
 
 ALLOWED_VISION_KEYS: frozenset[str] = frozenset({

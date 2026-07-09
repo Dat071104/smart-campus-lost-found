@@ -217,6 +217,76 @@ class GeminiProvider:
         return "\n".join(text_chunks)
 
 
+class GLMProvider:
+    """Wraps Z.AI OpenAI-compatible `/chat/completions` for GLM vision models.
+
+    Official GLM-4.6V docs use `https://api.z.ai/api/paas/v4/chat/completions`
+    with Bearer auth and multimodal `content` parts (text + image_url).
+    Image bytes are sent as a data-URL when present; text-only is also supported.
+    Key material is read only from settings (ZAI_API_KEY); never hard-coded.
+    """
+
+    def generate(
+        self,
+        *,
+        prompt: str,
+        timeout_ms: int,
+        mode: LocalAIMode,
+        model: str,
+        model_path: str | None,
+        url: str,
+        image_bytes: bytes | None = None,
+        image_mime_type: str | None = None,
+    ) -> str:
+        settings = get_settings()
+        api_key = settings.zai_api_key
+        if not api_key:
+            raise RuntimeError("Z.AI API key is not configured.")
+
+        _validate_allowlisted_host(url, settings.ai_egress_allowed_hosts, "GLM")
+
+        # LOCAL_AI_MODEL_PATH is config-only; reserved for external launcher paths.
+        _ = (mode, model_path)
+
+        content: list[dict[str, object]] = [{"type": "text", "text": prompt}]
+        if image_bytes is not None:
+            mime_type = (image_mime_type or "").strip() or "image/jpeg"
+            data_url = (
+                f"data:{mime_type};base64,"
+                f"{base64.b64encode(image_bytes).decode('ascii')}"
+            )
+            content.append(
+                {
+                    "type": "image_url",
+                    "image_url": {"url": data_url},
+                }
+            )
+
+        payload: dict[str, object] = {
+            "model": model,
+            "messages": [{"role": "user", "content": content}],
+            "stream": False,
+            "temperature": 0.0,
+        }
+
+        response = httpx.post(
+            f"{url.rstrip('/')}/chat/completions",
+            json=payload,
+            headers={"Authorization": f"Bearer {api_key}"},
+            timeout=timeout_ms / 1000.0,
+        )
+        response.raise_for_status()
+        data = response.json()
+        choices = data.get("choices")
+        if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+            raise RuntimeError("GLM response missing 'choices'.")
+        message = choices[0].get("message")
+        raw_content = message.get("content") if isinstance(message, dict) else None
+        if not isinstance(raw_content, str):
+            raise RuntimeError("GLM response missing string message content.")
+        return raw_content
+
+
 def _parse_allowed_hosts(raw: str) -> set[str]:
     return {host.strip().lower() for host in raw.split(",") if host.strip()}
 
@@ -231,6 +301,7 @@ _PROVIDERS: dict[str, ProviderClient] = {
     "ollama": OllamaProvider(),
     "deepseek": DeepSeekProvider(),
     "gemini": GeminiProvider(),
+    "glm": GLMProvider(),
 }
 
 

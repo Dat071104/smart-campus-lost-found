@@ -1035,3 +1035,192 @@ def test_deepseek_provider_hard_refuses_image_bytes_at_wire_level(monkeypatch):
         )
 
     assert http_calls["count"] == 0
+
+
+# ---------------------------------------------------------------------------
+# Stage F-prep — GLM primary + Gemini fallback + local final (mocked only)
+# ---------------------------------------------------------------------------
+
+
+def _settings_with_fallback(
+    *,
+    vision_provider: str = "glm",
+    vision_model: str = "glm-4.6v-flash",
+    vision_url: str = "https://api.z.ai/api/paas/v4",
+    fallback_provider: str | None = "gemini",
+    fallback_model: str | None = "gemini-2.5-flash-lite",
+    fallback_url: str | None = "https://generativelanguage.googleapis.com/v1beta",
+    local_provider: str = "ollama",
+) -> SimpleNamespace:
+    return SimpleNamespace(
+        use_local_ai=True,
+        local_ai_mode="internal_server",
+        local_ai_provider=local_provider,
+        local_ai_model="gemma3:4b",
+        local_ai_timeout_ms=12000,
+        local_ai_model_path=None,
+        local_ai_url="http://localhost:11434",
+        ai_vision_provider=vision_provider,
+        ai_vision_model=vision_model,
+        ai_vision_model_path=None,
+        ai_vision_url=vision_url,
+        ai_vision_fallback_provider=fallback_provider,
+        ai_vision_fallback_model=fallback_model,
+        ai_vision_fallback_url=fallback_url,
+    )
+
+
+def test_vision_glm_primary_happy_path(monkeypatch):
+    captured: dict[str, object] = {}
+
+    def _fake_post(url: str, *, json: dict[str, object], headers: dict[str, str], timeout: float):
+        captured["url"] = url
+        captured["json"] = json
+        captured["headers"] = headers
+        return SimpleNamespace(
+            raise_for_status=lambda: None,
+            json=lambda: {
+                "choices": [
+                    {
+                        "message": {
+                            "content": '{"category":"wallet","description":"Brown wallet"}'
+                        }
+                    }
+                ]
+            },
+        )
+
+    monkeypatch.setattr("app.services.ai_provider.httpx.post", _fake_post)
+    monkeypatch.setattr(
+        "app.services.ai_provider.get_settings",
+        lambda: SimpleNamespace(
+            zai_api_key="zai-test-key",
+            gemini_api_key="gemini-test-key",
+            ai_egress_allowed_hosts="api.deepseek.com,api.z.ai,generativelanguage.googleapis.com",
+        ),
+    )
+
+    result = suggest_vision_autofill(
+        VisionSuggestionRequest(image_bytes=b"abc123", image_mime_type="image/png"),
+        settings=_settings_with_fallback(),
+    )
+
+    assert result["ok"] is True
+    assert result["category"] == "wallet"
+    assert result["description"] == "Brown wallet"
+    assert captured["url"] == "https://api.z.ai/api/paas/v4/chat/completions"
+    assert captured["headers"] == {"Authorization": "Bearer zai-test-key"}
+    content = captured["json"]["messages"][0]["content"]
+    assert content[1]["type"] == "image_url"
+    assert content[1]["image_url"]["url"].startswith("data:image/png;base64,")
+
+
+def test_vision_glm_to_gemini_fallback_on_primary_error(monkeypatch):
+    calls: list[str] = []
+
+    def _fake_post(url: str, *, json: dict[str, object], headers: dict[str, str], timeout: float):
+        calls.append(url)
+        if "api.z.ai" in url:
+            request = httpx.Request("POST", url)
+            return httpx.Response(500, request=request)
+        return SimpleNamespace(
+            raise_for_status=lambda: None,
+            json=lambda: {
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [
+                                {
+                                    "text": (
+                                        '{"category":"wallet","description":'
+                                        '"Recovered via Gemini fallback"}'
+                                    )
+                                }
+                            ]
+                        }
+                    }
+                ]
+            },
+        )
+
+    monkeypatch.setattr("app.services.ai_provider.httpx.post", _fake_post)
+    monkeypatch.setattr(
+        "app.services.ai_provider.get_settings",
+        lambda: SimpleNamespace(
+            zai_api_key="zai-test-key",
+            gemini_api_key="gemini-test-key",
+            ai_egress_allowed_hosts="api.deepseek.com,api.z.ai,generativelanguage.googleapis.com",
+        ),
+    )
+
+    result = suggest_vision_autofill(
+        VisionSuggestionRequest(image_bytes=b"abc123", image_mime_type="image/png"),
+        settings=_settings_with_fallback(),
+    )
+
+    assert result["ok"] is True
+    assert result["description"] == "Recovered via Gemini fallback"
+    assert any("api.z.ai" in url for url in calls)
+    assert any("generativelanguage.googleapis.com" in url for url in calls)
+    assert not any("localhost:11434" in url for url in calls)
+
+
+def test_vision_gemini_to_local_fallback_on_hosted_errors(monkeypatch):
+    calls: list[str] = []
+
+    def _fake_post(url: str, **kwargs):
+        calls.append(url)
+        if "api.z.ai" in url or "generativelanguage.googleapis.com" in url:
+            raise RuntimeError("hosted vision unavailable")
+        # Local Ollama path uses json + timeout only (no headers kw in OllamaProvider).
+        return SimpleNamespace(
+            raise_for_status=lambda: None,
+            json=lambda: {
+                "response": '{"category":"wallet","description":"Local gemma recovery"}'
+            },
+        )
+
+    monkeypatch.setattr("app.services.ai_provider.httpx.post", _fake_post)
+    monkeypatch.setattr(
+        "app.services.ai_provider.get_settings",
+        lambda: SimpleNamespace(
+            zai_api_key="zai-test-key",
+            gemini_api_key="gemini-test-key",
+            ai_egress_allowed_hosts="api.deepseek.com,api.z.ai,generativelanguage.googleapis.com",
+        ),
+    )
+
+    result = suggest_vision_autofill(
+        VisionSuggestionRequest(image_bytes=b"abc123", image_mime_type="image/png"),
+        settings=_settings_with_fallback(),
+    )
+
+    assert result["ok"] is True
+    assert result["description"] == "Local gemma recovery"
+    assert any("api.z.ai" in url for url in calls)
+    assert any("generativelanguage.googleapis.com" in url for url in calls)
+    assert any("localhost:11434" in url for url in calls)
+
+
+def test_vision_chain_fail_closed_when_all_providers_fail(monkeypatch):
+    def _fake_post(url: str, **kwargs):
+        raise RuntimeError("all vision providers down")
+
+    monkeypatch.setattr("app.services.ai_provider.httpx.post", _fake_post)
+    monkeypatch.setattr(
+        "app.services.ai_provider.get_settings",
+        lambda: SimpleNamespace(
+            zai_api_key="zai-test-key",
+            gemini_api_key="gemini-test-key",
+            ai_egress_allowed_hosts="api.deepseek.com,api.z.ai,generativelanguage.googleapis.com",
+        ),
+    )
+
+    result = suggest_vision_autofill(
+        VisionSuggestionRequest(image_bytes=b"abc123", image_mime_type="image/png"),
+        settings=_settings_with_fallback(),
+    )
+
+    assert result["ok"] is False
+    assert result["source"] == "fallback"
+    assert result["reason"] == "fallback_ai_error"

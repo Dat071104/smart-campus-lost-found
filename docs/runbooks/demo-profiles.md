@@ -48,6 +48,52 @@ export LOCAL_AI_URL=https://api.deepseek.com
 export DEEPSEEK_API_KEY="sk-<your-actual-deepseek-key>"
 ```
 
+### Hosted-hybrid vision order (Stage F-prep wiring)
+
+Repo runtime can now route hosted hybrid as:
+
+- Text: `DeepSeek v4 flash` primary (via `AI_TEXT_*` / DeepSeek key).
+- Vision: `GLM-4.6V-Flash` primary → `Gemini 2.5 Flash-Lite` fallback →
+  local `gemma3:4b` final (via `AI_VISION_*` + `AI_VISION_FALLBACK_*` +
+  `LOCAL_AI_*`).
+
+Example vars (place real keys only in shell env or an ignored local env file):
+
+```ini
+AI_TEXT_PROVIDER=deepseek
+AI_TEXT_MODEL=deepseek-v4-flash
+AI_TEXT_URL=https://api.deepseek.com
+AI_VISION_PROVIDER=glm
+AI_VISION_MODEL=glm-4.6v-flash
+AI_VISION_URL=https://api.z.ai/api/paas/v4
+AI_VISION_FALLBACK_PROVIDER=gemini
+AI_VISION_FALLBACK_MODEL=gemini-2.5-flash-lite
+AI_VISION_FALLBACK_URL=https://generativelanguage.googleapis.com/v1beta
+DEEPSEEK_API_KEY=<local-only>
+ZAI_API_KEY=<local-only>
+GEMINI_API_KEY=<local-only>
+AI_EGRESS_ALLOWED_HOSTS=api.deepseek.com,api.z.ai,generativelanguage.googleapis.com
+```
+
+GLM key pool note:
+
+- Keep 3 separate Z.AI/GLM API keys available for demo/testing if provider
+  terms allow it.
+- The expected quota shape is low: each key has roughly `10 RPM` and `20 RPD`.
+- The backend does not currently auto-rotate GLM keys.
+- Put only the active key into the runtime environment.
+- Keep the other 2 keys outside the repo and rotate manually between demo/test
+  runs if the active key nears quota.
+- Do not use key pools to bypass provider policy or abuse limits.
+- Do not commit real keys, local key files, screenshots containing keys, or
+  pasted key notes.
+
+Honesty boundary:
+
+- Wiring + mocked unit tests exist. Live hosted proof still requires real keys
+  and an explicit operator-run smoke (`PW_LIVE_AI=1` on the opt-in Playwright
+  scaffold). Do not claim Stage F complete until that live run succeeds.
+
 ### Step 2 — Start the stack
 
 ```bash

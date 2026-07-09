@@ -3,7 +3,13 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from app.services.ai_provider import DeepSeekProvider, GeminiProvider, OllamaProvider, get_provider_client
+from app.services.ai_provider import (
+    DeepSeekProvider,
+    GeminiProvider,
+    GLMProvider,
+    OllamaProvider,
+    get_provider_client,
+)
 
 
 class _FakeResponse:
@@ -90,6 +96,10 @@ def test_get_provider_client_returns_gemini_provider():
     assert isinstance(get_provider_client("gemini"), GeminiProvider)
 
 
+def test_get_provider_client_returns_glm_provider():
+    assert isinstance(get_provider_client("glm"), GLMProvider)
+
+
 def test_get_provider_client_raises_for_unknown_provider():
     with pytest.raises(ValueError):
         get_provider_client("gpt5")
@@ -107,6 +117,14 @@ def _gemini_settings(
     allowed_hosts: str = "generativelanguage.googleapis.com",
 ) -> SimpleNamespace:
     return SimpleNamespace(gemini_api_key=api_key, ai_egress_allowed_hosts=allowed_hosts)
+
+
+def _glm_settings(
+    *,
+    api_key: str | None = "zai-test-key",
+    allowed_hosts: str = "api.z.ai",
+) -> SimpleNamespace:
+    return SimpleNamespace(zai_api_key=api_key, ai_egress_allowed_hosts=allowed_hosts)
 
 
 def _generate_deepseek(*, prompt: str = "prompt", image_bytes: bytes | None = None, url: str = "https://api.deepseek.com") -> str:
@@ -362,6 +380,97 @@ def test_gemini_provider_fails_closed_when_host_not_allowlisted(monkeypatch):
 
     with pytest.raises(RuntimeError):
         _generate_gemini(url="https://evil.example.com/v1beta")
+    assert calls["count"] == 0
+
+
+def _generate_glm(
+    *,
+    prompt: str = "prompt",
+    image_bytes: bytes | None = None,
+    image_mime_type: str | None = None,
+    url: str = "https://api.z.ai/api/paas/v4",
+) -> str:
+    return GLMProvider().generate(
+        prompt=prompt,
+        image_bytes=image_bytes,
+        image_mime_type=image_mime_type,
+        timeout_ms=12000,
+        mode="internal_server",
+        model="glm-4.6v-flash",
+        model_path=None,
+        url=url,
+    )
+
+
+def test_glm_provider_happy_path_vision_sends_data_url_and_bearer(monkeypatch):
+    captured: dict[str, object] = {}
+
+    def _fake_post(url: str, *, json: dict[str, object], headers: dict[str, str], timeout: float):
+        captured["url"] = url
+        captured["json"] = json
+        captured["headers"] = headers
+        captured["timeout"] = timeout
+        return _FakeResponse({"choices": [{"message": {"content": '{"category":"wallet"}'}}]})
+
+    monkeypatch.setattr("app.services.ai_provider.httpx.post", _fake_post)
+    monkeypatch.setattr("app.services.ai_provider.get_settings", lambda: _glm_settings())
+
+    raw_output = _generate_glm(
+        prompt="Return one JSON object.",
+        image_bytes=b"abc123",
+        image_mime_type="image/png",
+    )
+
+    assert raw_output == '{"category":"wallet"}'
+    assert captured["url"] == "https://api.z.ai/api/paas/v4/chat/completions"
+    assert captured["headers"] == {"Authorization": "Bearer zai-test-key"}
+    assert captured["timeout"] == 12.0
+    assert captured["json"] == {
+        "model": "glm-4.6v-flash",
+        "messages": [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": "Return one JSON object."},
+                    {
+                        "type": "image_url",
+                        "image_url": {"url": "data:image/png;base64,YWJjMTIz"},
+                    },
+                ],
+            }
+        ],
+        "stream": False,
+        "temperature": 0.0,
+    }
+
+
+def test_glm_provider_fails_closed_when_zai_key_absent(monkeypatch):
+    calls = {"count": 0}
+
+    def _fake_post(*args, **kwargs):
+        calls["count"] += 1
+        raise AssertionError("must not call Z.AI without an API key")
+
+    monkeypatch.setattr("app.services.ai_provider.httpx.post", _fake_post)
+    monkeypatch.setattr("app.services.ai_provider.get_settings", lambda: _glm_settings(api_key=None))
+
+    with pytest.raises(RuntimeError, match="Z.AI API key"):
+        _generate_glm()
+    assert calls["count"] == 0
+
+
+def test_glm_provider_fails_closed_when_host_not_allowlisted(monkeypatch):
+    calls = {"count": 0}
+
+    def _fake_post(*args, **kwargs):
+        calls["count"] += 1
+        raise AssertionError("must not call a non-allowlisted host")
+
+    monkeypatch.setattr("app.services.ai_provider.httpx.post", _fake_post)
+    monkeypatch.setattr("app.services.ai_provider.get_settings", lambda: _glm_settings())
+
+    with pytest.raises(RuntimeError, match="allowlist"):
+        _generate_glm(url="https://evil.example.com/v4")
     assert calls["count"] == 0
 
 

@@ -77,12 +77,25 @@ class Settings(BaseSettings):
     ai_vision_model: str | None = Field(default=None, alias="AI_VISION_MODEL")
     ai_vision_model_path: str | None = Field(default=None, alias="AI_VISION_MODEL_PATH")
     ai_vision_url: str | None = Field(default=None, alias="AI_VISION_URL")
+    # Hosted vision fallback chain (optional). When set, vision may try:
+    # primary AI_VISION_* → AI_VISION_FALLBACK_* → local LOCAL_AI_* (ollama/gemma).
+    ai_vision_fallback_provider: str | None = Field(
+        default=None, alias="AI_VISION_FALLBACK_PROVIDER"
+    )
+    ai_vision_fallback_model: str | None = Field(
+        default=None, alias="AI_VISION_FALLBACK_MODEL"
+    )
+    ai_vision_fallback_url: str | None = Field(
+        default=None, alias="AI_VISION_FALLBACK_URL"
+    )
 
     # Phase M3.2 - DeepSeek provider (key is env/secret only; never given a default value)
     deepseek_api_key: str | None = Field(default=None, alias="DEEPSEEK_API_KEY")
     gemini_api_key: str | None = Field(default=None, alias="GEMINI_API_KEY")
+    # Stage F-prep: Z.AI / GLM vision key (env/secret only; never defaulted)
+    zai_api_key: str | None = Field(default=None, alias="ZAI_API_KEY")
     ai_egress_allowed_hosts: str = Field(
-        default="api.deepseek.com,generativelanguage.googleapis.com",
+        default="api.deepseek.com,api.z.ai,generativelanguage.googleapis.com",
         alias="AI_EGRESS_ALLOWED_HOSTS",
     )
 
