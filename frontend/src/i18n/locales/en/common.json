@@ -143,6 +143,39 @@
         "consentNotice": "Your image stays on the server. Only the text extracted from your photo is processed by a hosted AI service to generate suggestions."
       }
     },
+    "assistant": {
+      "title": "Draft assistant",
+      "subtitle": "Optional help to pre-fill your draft. You still review before publishing.",
+      "open": "Open assistant",
+      "close": "Close",
+      "howCanWeHelp": "How can we help?",
+      "intents": {
+        "findMatch": "Find a matching item now",
+        "lost": "I lost an item",
+        "found": "I found an item"
+      },
+      "findMatchDeferred": "Matching against existing posts is not available in this step yet. Create a lost or found draft instead.",
+      "helperTips": "Include location, approximate time, and distinguishing details. Adding a photo later improves matching.",
+      "inputLabel": "Describe the item in your own words",
+      "inputPlaceholder": "e.g. I lost a brown wallet around 5:30pm near Library A...",
+      "submit": "Fill draft from my words",
+      "loading": "Analyzing your description...",
+      "badge": "Suggested — please check every field before preview",
+      "emptyNote": "Write a short description first, then tap Fill draft.",
+      "errorNote": "Could not get a suggestion right now. You can still fill the form manually.",
+      "textUnavailable": "Text suggestions are not available in this session. You can still complete the form manually.",
+      "missingLabel": "Still needed:",
+      "datetimeSkipNote": "A suggested time could not be applied automatically — enter start/end time manually.",
+      "missing": {
+        "category": "Category",
+        "description": "Description",
+        "location_text": "Location",
+        "event_time_start": "Start time",
+        "event_time_end": "End time",
+        "image": "Photo",
+        "post_type": "Post type"
+      }
+    },
     "step3": {
       "label": "Step 3: Review & submit",
       "privateInfo": "Private identifying info",

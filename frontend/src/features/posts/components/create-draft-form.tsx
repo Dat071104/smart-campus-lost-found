@@ -1,4 +1,4 @@
-﻿import { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -23,6 +23,10 @@ import type {
   PostType,
 } from "../api/posts-api";
 import { getAuthMessageKey } from "../../auth/auth-context";
+import {
+  mapSuggestionToFormValues,
+  type SuggestionApplyInput,
+} from "../utils/apply-suggestion";
 
 const postTypes: PostType[] = ["lost", "found"];
 
@@ -66,6 +70,9 @@ const draftSchema = z
 
 type DraftFormValues = z.infer<typeof draftSchema>;
 
+type AiUiState = "idle" | "loading" | "suggested" | "empty" | "error";
+type AssistantIntent = "lost" | "found" | null;
+
 export function CreateDraftForm() {
   const { t } = useTranslation();
   const { token } = useAuth();
@@ -78,14 +85,23 @@ export function CreateDraftForm() {
   const [isPublishing, setIsPublishing] = useState(false);
   const [publishedPost, setPublishedPost] = useState(false);
   const [selectedImage, setSelectedImage] = useState<File | null>(null);
-  const [textAiState, setTextAiState] = useState<"idle" | "loading" | "suggested" | "empty" | "error">("idle");
+  const [textAiState, setTextAiState] = useState<AiUiState>("idle");
   // Fail closed: keep the affordance hidden until capabilities explicitly say
   // text AI is available for this authenticated session.
   const [aiAvailable, setAiAvailable] = useState(false);
-  const [visionAiState, setVisionAiState] = useState<"idle" | "loading" | "suggested" | "error">("idle");
+  const [visionAiState, setVisionAiState] = useState<AiUiState>("idle");
   // Fail closed: same gating pattern as text AI, keyed off vision_suggest.
   const [visionAvailable, setVisionAvailable] = useState(false);
   const [showMatchReassurance, setShowMatchReassurance] = useState(false);
+
+  // Stage C — guided assistant shell (product entry), layered on the manual wizard.
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const [assistantIntent, setAssistantIntent] = useState<AssistantIntent>(null);
+  const [assistantText, setAssistantText] = useState("");
+  const [assistantState, setAssistantState] = useState<AiUiState>("idle");
+  const [assistantHint, setAssistantHint] = useState<string | null>(null);
+  const [missingFields, setMissingFields] = useState<string[]>([]);
+  const [datetimeSkipNote, setDatetimeSkipNote] = useState(false);
 
   const {
     register,
@@ -108,15 +124,18 @@ export function CreateDraftForm() {
   });
 
   const formValues = watch();
+  const shellAvailable = aiAvailable || visionAvailable;
 
   useEffect(() => {
     if (!token) {
       setAiAvailable(false);
+      setVisionAvailable(false);
       return;
     }
 
     let isActive = true;
     setAiAvailable(false);
+    setVisionAvailable(false);
 
     void fetchCapabilities(token)
       .then((capabilities) => {
@@ -143,6 +162,42 @@ export function CreateDraftForm() {
     return t("images.uploadError");
   };
 
+  const clearGuidance = () => {
+    setAssistantHint(null);
+    setMissingFields([]);
+    setDatetimeSkipNote(false);
+  };
+
+  /**
+   * Apply Stage B expanded suggestion fields into the draft form.
+   * Never writes private_identifying_info. Never surfaces provider names/raw reasons.
+   */
+  const applySuggestionToForm = (source: SuggestionApplyInput) => {
+    const mapped = mapSuggestionToFormValues(source);
+    const opts = { shouldValidate: true, shouldDirty: true } as const;
+
+    if (mapped.category) {
+      setValue("category", mapped.category, opts);
+    }
+    if (mapped.description !== undefined) {
+      setValue("description", mapped.description, opts);
+    }
+    if (mapped.location_text !== undefined) {
+      setValue("location_text", mapped.location_text, opts);
+    }
+    if (mapped.event_time_start !== undefined) {
+      setValue("event_time_start", mapped.event_time_start, opts);
+    }
+    if (mapped.event_time_end !== undefined) {
+      setValue("event_time_end", mapped.event_time_end, opts);
+    }
+
+    setAssistantHint(mapped.assistantHint);
+    setMissingFields(mapped.missingFields);
+    setDatetimeSkipNote(mapped.skippedDatetime.length > 0);
+    return mapped;
+  };
+
   const handleRedactedFile = (file: File) => {
     setServerError(null);
     setSelectedImage(file);
@@ -154,6 +209,47 @@ export function CreateDraftForm() {
     setVisionAiState("idle");
   };
 
+  const handleSelectIntent = (intent: "lost" | "found") => {
+    setAssistantIntent(intent);
+    setValue("post_type", intent, { shouldValidate: true, shouldDirty: true });
+    setAssistantState("idle");
+    clearGuidance();
+  };
+
+  const handleAssistantSubmit = async () => {
+    if (!token || !aiAvailable) return;
+    const description = assistantText.trim();
+    if (!description) {
+      setAssistantState("empty");
+      return;
+    }
+    setAssistantState("loading");
+    clearGuidance();
+    try {
+      const result = await suggestFromText(description, token);
+      if (result.source === "disabled") {
+        setAiAvailable(false);
+        setAssistantState("idle");
+        setAssistantOpen(false);
+        return;
+      }
+      if (!result.ok) {
+        setAssistantState("error");
+        return;
+      }
+      applySuggestionToForm(result);
+      // Keep the free-text description visible if the model only filled category/location/time.
+      if (!result.description?.trim() && description) {
+        setValue("description", description, { shouldValidate: true, shouldDirty: true });
+      }
+      setAssistantState("suggested");
+      setTextAiState("suggested");
+      setStep(2);
+    } catch {
+      setAssistantState("error");
+    }
+  };
+
   const handleSuggestFromText = async () => {
     if (!token) return;
     const description = formValues.description?.trim();
@@ -162,6 +258,7 @@ export function CreateDraftForm() {
       return;
     }
     setTextAiState("loading");
+    clearGuidance();
     try {
       const result = await suggestFromText(description, token);
       if (result.source === "disabled") {
@@ -174,13 +271,9 @@ export function CreateDraftForm() {
         setTextAiState("error");
         return;
       }
-      if (result.category) {
-        setValue("category", result.category as DraftFormValues["category"], { shouldValidate: true });
-      }
-      if (result.description) {
-        setValue("description", result.description, { shouldValidate: true });
-      }
+      applySuggestionToForm(result);
       setTextAiState("suggested");
+      setAssistantState("suggested");
     } catch {
       setTextAiState("error");
     }
@@ -189,6 +282,7 @@ export function CreateDraftForm() {
   const handleSuggestFromImage = async () => {
     if (!token || !selectedImage) return;
     setVisionAiState("loading");
+    clearGuidance();
     try {
       const result = await suggestFromImage(selectedImage, token);
       if (result.source === "disabled") {
@@ -201,13 +295,9 @@ export function CreateDraftForm() {
         setVisionAiState("error");
         return;
       }
-      if (result.category) {
-        setValue("category", result.category as DraftFormValues["category"], { shouldValidate: true });
-      }
-      if (result.description) {
-        setValue("description", result.description, { shouldValidate: true });
-      }
+      applySuggestionToForm(result);
       setVisionAiState("suggested");
+      setAssistantState("suggested");
     } catch {
       setVisionAiState("error");
     }
@@ -386,8 +476,177 @@ export function CreateDraftForm() {
     }
   };
 
+  const missingFieldLabel = (field: string) => {
+    const key = `createPost.assistant.missing.${field}`;
+    const label = t(key);
+    return label === key ? field : label;
+  };
+
   return (
     <div className="space-y-4">
+      {shellAvailable && (
+        <section
+          className="rounded-2xl border border-accent/30 bg-accentSoft/40 p-4"
+          data-testid="ai-assistant-shell"
+          aria-label={t("createPost.assistant.title")}
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-semibold text-accent">{t("createPost.assistant.title")}</h2>
+              <p className="mt-0.5 text-xs text-ink/60">{t("createPost.assistant.subtitle")}</p>
+            </div>
+            <button
+              type="button"
+              data-testid="ai-assistant-launcher"
+              onClick={() => setAssistantOpen((open) => !open)}
+              className="shrink-0 rounded-full border border-accent/40 bg-white px-3 py-1.5 text-xs font-semibold text-accent transition-colors hover:bg-accent/10"
+            >
+              {assistantOpen ? t("createPost.assistant.close") : t("createPost.assistant.open")}
+            </button>
+          </div>
+
+          {assistantOpen && (
+            <div className="mt-3 space-y-3">
+              <p className="text-xs font-medium text-ink/70">{t("createPost.assistant.howCanWeHelp")}</p>
+
+              <div
+                className="grid gap-2 sm:grid-cols-3"
+                role="group"
+                aria-label={t("createPost.assistant.howCanWeHelp")}
+                data-testid="ai-assistant-intents"
+              >
+                <button
+                  type="button"
+                  data-testid="assistant-intent-match"
+                  disabled
+                  aria-disabled="true"
+                  title={t("createPost.assistant.findMatchDeferred")}
+                  className="rounded-xl border border-line bg-slate-100 px-3 py-2.5 text-left text-xs font-medium text-ink/40 cursor-not-allowed"
+                >
+                  {t("createPost.assistant.intents.findMatch")}
+                </button>
+                <button
+                  type="button"
+                  data-testid="assistant-intent-lost"
+                  onClick={() => handleSelectIntent("lost")}
+                  className={`rounded-xl border px-3 py-2.5 text-left text-xs font-medium transition-colors ${
+                    assistantIntent === "lost"
+                      ? "border-accent bg-white font-semibold text-ink shadow-sm"
+                      : "border-line bg-white text-ink/80 hover:border-accent/40"
+                  }`}
+                >
+                  {t("createPost.assistant.intents.lost")}
+                </button>
+                <button
+                  type="button"
+                  data-testid="assistant-intent-found"
+                  onClick={() => handleSelectIntent("found")}
+                  className={`rounded-xl border px-3 py-2.5 text-left text-xs font-medium transition-colors ${
+                    assistantIntent === "found"
+                      ? "border-accent bg-white font-semibold text-ink shadow-sm"
+                      : "border-line bg-white text-ink/80 hover:border-accent/40"
+                  }`}
+                >
+                  {t("createPost.assistant.intents.found")}
+                </button>
+              </div>
+
+              <p
+                className="text-[11px] leading-relaxed text-ink/50"
+                data-testid="assistant-helper"
+              >
+                {t("createPost.assistant.findMatchDeferred")}
+              </p>
+              <p className="text-[11px] leading-relaxed text-ink/50" data-testid="assistant-helper-tips">
+                {t("createPost.assistant.helperTips")}
+              </p>
+
+              {assistantIntent && aiAvailable && (
+                <div className="space-y-2">
+                  <label className="block text-xs font-medium text-ink/80" htmlFor="ai-assistant-input">
+                    {t("createPost.assistant.inputLabel")}
+                  </label>
+                  <textarea
+                    id="ai-assistant-input"
+                    data-testid="ai-assistant-input"
+                    className="min-h-[88px] w-full rounded-xl border border-line bg-white p-3 text-sm"
+                    placeholder={t("createPost.assistant.inputPlaceholder")}
+                    value={assistantText}
+                    onChange={(event) => {
+                      setAssistantText(event.target.value);
+                      if (
+                        assistantState === "suggested" ||
+                        assistantState === "empty" ||
+                        assistantState === "error"
+                      ) {
+                        setAssistantState("idle");
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    data-testid="ai-assistant-submit"
+                    onClick={handleAssistantSubmit}
+                    disabled={assistantState === "loading"}
+                    className="rounded-full border border-accent/40 bg-white px-3.5 py-1.5 text-xs font-semibold text-accent transition-colors hover:bg-accent/10 disabled:opacity-50"
+                  >
+                    {assistantState === "loading"
+                      ? t("createPost.assistant.loading")
+                      : t("createPost.assistant.submit")}
+                  </button>
+                  {assistantState === "empty" && (
+                    <p className="text-xs text-ink/50">{t("createPost.assistant.emptyNote")}</p>
+                  )}
+                  {assistantState === "error" && (
+                    <p className="text-xs text-red-600" data-testid="ai-assistant-error" role="alert">
+                      {t("createPost.assistant.errorNote")}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {assistantIntent && !aiAvailable && (
+                <p className="text-xs text-ink/50">{t("createPost.assistant.textUnavailable")}</p>
+              )}
+            </div>
+          )}
+
+          {(assistantHint || missingFields.length > 0 || datetimeSkipNote || assistantState === "suggested") && (
+            <div className="mt-3 space-y-1.5 rounded-xl border border-accent/20 bg-white/80 p-3">
+              {assistantState === "suggested" && (
+                <p className="text-xs font-medium text-accent" data-testid="ai-assistant-badge">
+                  {t("createPost.assistant.badge")}
+                </p>
+              )}
+              {assistantHint && (
+                <p className="text-xs text-ink/70" data-testid="assistant-hint">
+                  {assistantHint}
+                </p>
+              )}
+              {missingFields.length > 0 && (
+                <div data-testid="assistant-missing-fields" className="flex flex-wrap gap-1.5">
+                  <span className="text-[11px] text-ink/50">{t("createPost.assistant.missingLabel")}</span>
+                  {missingFields.map((field) => (
+                    <span
+                      key={field}
+                      data-testid={`ai-missing-${field}`}
+                      className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-ink/70"
+                    >
+                      {missingFieldLabel(field)}
+                    </span>
+                  ))}
+                </div>
+              )}
+              {datetimeSkipNote && (
+                <p className="text-[11px] text-amber-700" data-testid="ai-assistant-datetime-skip">
+                  {t("createPost.assistant.datetimeSkipNote")}
+                </p>
+              )}
+            </div>
+          )}
+        </section>
+      )}
+
       <div className="flex items-center gap-2">
         {[1, 2, 3].map((currentStep) => (
           <div
