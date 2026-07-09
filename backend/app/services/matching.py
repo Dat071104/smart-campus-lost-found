@@ -309,6 +309,49 @@ def score_to_level(score: float) -> str:
         return "high"
 
 
+def _score_breakdown(source: Post, candidate: Post, semantic_score: float | None) -> dict:
+    breakdown = {
+        "category_score": calculate_category_score(source, candidate),
+        "location_score": calculate_location_score(source, candidate),
+        "time_score": calculate_time_score(source, candidate),
+        "keyword_score": calculate_keyword_score(source, candidate),
+        "identity_score_if_available": calculate_identity_score(source, candidate),
+    }
+    if semantic_score is not None:
+        breakdown["semantic_score"] = semantic_score
+    return breakdown
+
+
+def _semantic_score_for_pair(
+    source: Post,
+    candidate: Post,
+    *,
+    persist_embeddings: bool,
+    db: Session | None,
+) -> float | None:
+    """Optional semantic component. Preview path never persists embeddings."""
+    from app.core.config import get_settings
+
+    settings = get_settings()
+    if not settings.enable_semantic_matching:
+        return None
+    try:
+        if persist_embeddings and db is not None:
+            ensure_post_embedding(source, db)
+            ensure_post_embedding(candidate, db)
+        else:
+            # In-memory only for virtual source; reuse existing candidate vectors only.
+            ensure_post_embedding(source, None)
+            if candidate.embedding is None:
+                return None
+        return calculate_semantic_score(source, candidate)
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).exception("Error in semantic scoring:")
+        return None
+
+
 class MatchingService:
     @staticmethod
     def run_candidate_generation(db: Session, source_post: Post) -> int:
@@ -332,18 +375,9 @@ class MatchingService:
             if not passes_hard_filters(source_post, cand):
                 continue
 
-            from app.core.config import get_settings
-            settings = get_settings()
-            semantic_score = None
-            if settings.enable_semantic_matching:
-                try:
-                    ensure_post_embedding(source_post, db)
-                    ensure_post_embedding(cand, db)
-                    semantic_score = calculate_semantic_score(source_post, cand)
-                except Exception as e:
-                    import logging
-                    logging.getLogger(__name__).exception("Error in semantic scoring:")
-                    semantic_score = None
+            semantic_score = _semantic_score_for_pair(
+                source_post, cand, persist_embeddings=True, db=db
+            )
 
             score = calculate_match_score(source_post, cand, semantic_score)
             if score < 50.0:
@@ -351,15 +385,7 @@ class MatchingService:
                 continue
 
             score_level = score_to_level(score)
-            breakdown = {
-                "category_score": calculate_category_score(source_post, cand),
-                "location_score": calculate_location_score(source_post, cand),
-                "time_score": calculate_time_score(source_post, cand),
-                "keyword_score": calculate_keyword_score(source_post, cand),
-                "identity_score_if_available": calculate_identity_score(source_post, cand),
-            }
-            if semantic_score is not None:
-                breakdown["semantic_score"] = semantic_score
+            breakdown = _score_breakdown(source_post, cand, semantic_score)
 
             # Idempotent write
             mc = db.query(MatchCandidate).filter(
@@ -389,3 +415,90 @@ class MatchingService:
 
         db.commit()
         return generated_count
+
+    @staticmethod
+    def run_match_preview(
+        db: Session,
+        *,
+        owner_user_id,
+        post_type: PostType,
+        category,
+        description: str | None = None,
+        location_text: str | None = None,
+        event_time_start: datetime | None = None,
+        event_time_end: datetime | None = None,
+        locale: str = "en",
+    ) -> list[dict]:
+        """Deterministic match preview against active posts without draft/publish.
+
+        Builds a transient virtual source post (not persisted) and reuses the same
+        hard filters, score components, and thresholds as run_candidate_generation.
+        Does not create match_candidates rows, matches, or conversations.
+        Private fields are never accepted or scored from caller input.
+        """
+        from app.services.sanitizer import build_public_preview
+
+        post_type_value = post_type.value if hasattr(post_type, "value") else str(post_type)
+        category_value = category.value if hasattr(category, "value") else str(category)
+        title_public, description_public, _location_public = build_public_preview(
+            post_type_value,
+            category_value,
+            description,
+            location_text,
+            locale=locale,
+        )
+
+        # Transient source: ACTIVE so hard filters apply; no private fields.
+        source_post = Post(
+            owner_user_id=owner_user_id,
+            post_type=post_type,
+            category=category,
+            title_public=title_public or f"[{post_type_value}] {category_value}",
+            description_public=description_public,
+            description_private=None,
+            raw_form_json_private=None,
+            location_text=location_text,
+            location_normalized=Post.compute_location_search(location_text),
+            event_time_start=event_time_start,
+            event_time_end=event_time_end,
+            status=PostStatus.ACTIVE,
+        )
+
+        opposite_type = PostType.FOUND if source_post.post_type == PostType.LOST else PostType.LOST
+        candidates = (
+            db.query(Post)
+            .filter(
+                and_(
+                    Post.post_type == opposite_type,
+                    Post.status == PostStatus.ACTIVE,
+                    Post.owner_user_id != owner_user_id,
+                    Post.category == source_post.category,
+                )
+            )
+            .all()
+        )
+
+        results: list[dict] = []
+        for cand in candidates:
+            if not passes_hard_filters(source_post, cand):
+                continue
+
+            semantic_score = _semantic_score_for_pair(
+                source_post, cand, persist_embeddings=False, db=None
+            )
+            score = calculate_match_score(source_post, cand, semantic_score)
+            if score < 50.0:
+                continue
+
+            results.append(
+                {
+                    "candidate_post_id": cand.id,
+                    "score": score,
+                    "score_level": score_to_level(score),
+                    "score_breakdown_json": _score_breakdown(source_post, cand, semantic_score),
+                    "candidate_post": cand,
+                }
+            )
+
+        results.sort(key=lambda item: item["score"], reverse=True)
+        return results

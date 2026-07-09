@@ -10,6 +10,7 @@ import {
   createDraft,
   fetchCapabilities,
   generatePreview,
+  previewMatchCandidates,
   suggestFromImage,
   suggestFromText,
   uploadPostImage,
@@ -19,12 +20,14 @@ import { ImageRedactionEditor } from "./image-redaction-editor";
 import type {
   DraftCreateRequest,
   DraftPreviewResponse,
+  MatchPreviewItem,
   PostCategory,
   PostType,
 } from "../api/posts-api";
 import { getAuthMessageKey } from "../../auth/auth-context";
 import {
   mapSuggestionToFormValues,
+  type ApplySuggestionResult,
   type SuggestionApplyInput,
 } from "../utils/apply-suggestion";
 
@@ -71,7 +74,8 @@ const draftSchema = z
 type DraftFormValues = z.infer<typeof draftSchema>;
 
 type AiUiState = "idle" | "loading" | "suggested" | "empty" | "error";
-type AssistantIntent = "lost" | "found" | null;
+/** Stage D adds enabled `match` intent on top of Stage C lost/found draft intents. */
+type AssistantIntent = "match" | "lost" | "found" | null;
 
 export function CreateDraftForm() {
   const { t } = useTranslation();
@@ -94,7 +98,7 @@ export function CreateDraftForm() {
   const [visionAvailable, setVisionAvailable] = useState(false);
   const [showMatchReassurance, setShowMatchReassurance] = useState(false);
 
-  // Stage C — guided assistant shell (product entry), layered on the manual wizard.
+  // Stage C/D — guided assistant shell (product entry), layered on the manual wizard.
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [assistantIntent, setAssistantIntent] = useState<AssistantIntent>(null);
   const [assistantText, setAssistantText] = useState("");
@@ -102,6 +106,13 @@ export function CreateDraftForm() {
   const [assistantHint, setAssistantHint] = useState<string | null>(null);
   const [missingFields, setMissingFields] = useState<string[]>([]);
   const [datetimeSkipNote, setDatetimeSkipNote] = useState(false);
+  // Stage D match-first: orientation for opposite-type search (default lost → search found).
+  const [matchOrientation, setMatchOrientation] = useState<PostType>("lost");
+  const [matchPreviewItems, setMatchPreviewItems] = useState<MatchPreviewItem[] | null>(null);
+  const [matchPreviewRan, setMatchPreviewRan] = useState(false);
+  const [matchNeedCategory, setMatchNeedCategory] = useState(false);
+  const [pendingMatchMapped, setPendingMatchMapped] = useState<ApplySuggestionResult | null>(null);
+  const [pendingMatchDescription, setPendingMatchDescription] = useState<string>("");
 
   const {
     register,
@@ -168,12 +179,23 @@ export function CreateDraftForm() {
     setDatetimeSkipNote(false);
   };
 
+  const clearMatchPreview = () => {
+    setMatchPreviewItems(null);
+    setMatchPreviewRan(false);
+    setMatchNeedCategory(false);
+    setPendingMatchMapped(null);
+    setPendingMatchDescription("");
+  };
+
   /**
    * Apply Stage B expanded suggestion fields into the draft form.
    * Never writes private_identifying_info. Never surfaces provider names/raw reasons.
    */
-  const applySuggestionToForm = (source: SuggestionApplyInput) => {
-    const mapped = mapSuggestionToFormValues(source);
+  const applySuggestionToForm = (source: SuggestionApplyInput | ApplySuggestionResult) => {
+    const mapped =
+      "applied" in source && Array.isArray(source.applied)
+        ? (source as ApplySuggestionResult)
+        : mapSuggestionToFormValues(source as SuggestionApplyInput);
     const opts = { shouldValidate: true, shouldDirty: true } as const;
 
     if (mapped.category) {
@@ -209,11 +231,49 @@ export function CreateDraftForm() {
     setVisionAiState("idle");
   };
 
-  const handleSelectIntent = (intent: "lost" | "found") => {
+  const handleSelectIntent = (intent: AssistantIntent) => {
+    if (!intent) return;
     setAssistantIntent(intent);
-    setValue("post_type", intent, { shouldValidate: true, shouldDirty: true });
     setAssistantState("idle");
     clearGuidance();
+    clearMatchPreview();
+    if (intent === "match") {
+      // Default orientation: user lost an item → search found posts.
+      setMatchOrientation("lost");
+      setValue("post_type", "lost", { shouldValidate: true, shouldDirty: true });
+      return;
+    }
+    setValue("post_type", intent, { shouldValidate: true, shouldDirty: true });
+  };
+
+  const handleMatchOrientation = (orientation: PostType) => {
+    setMatchOrientation(orientation);
+    setValue("post_type", orientation, { shouldValidate: true, shouldDirty: true });
+    clearMatchPreview();
+    if (assistantState === "suggested" || assistantState === "error") {
+      setAssistantState("idle");
+    }
+  };
+
+  const handleContinueWithDraft = () => {
+    if (pendingMatchMapped) {
+      applySuggestionToForm(pendingMatchMapped);
+      if (!pendingMatchMapped.description && pendingMatchDescription) {
+        setValue("description", pendingMatchDescription, {
+          shouldValidate: true,
+          shouldDirty: true,
+        });
+      }
+    } else if (pendingMatchDescription) {
+      setValue("description", pendingMatchDescription, {
+        shouldValidate: true,
+        shouldDirty: true,
+      });
+    }
+    setValue("post_type", matchOrientation, { shouldValidate: true, shouldDirty: true });
+    setAssistantState("suggested");
+    setTextAiState("suggested");
+    setStep(2);
   };
 
   const handleAssistantSubmit = async () => {
@@ -225,6 +285,60 @@ export function CreateDraftForm() {
     }
     setAssistantState("loading");
     clearGuidance();
+
+    // Stage D match-first: extract public hints, then deterministic preview (no draft yet).
+    if (assistantIntent === "match") {
+      clearMatchPreview();
+      try {
+        const result = await suggestFromText(description, token);
+        if (result.source === "disabled") {
+          setAiAvailable(false);
+          setAssistantState("idle");
+          setAssistantOpen(false);
+          return;
+        }
+        if (!result.ok) {
+          setAssistantState("error");
+          return;
+        }
+
+        const mapped = mapSuggestionToFormValues(result);
+        setPendingMatchMapped(mapped);
+        setPendingMatchDescription(description);
+        setAssistantHint(mapped.assistantHint);
+        setMissingFields(mapped.missingFields);
+        setDatetimeSkipNote(mapped.skippedDatetime.length > 0);
+
+        if (!mapped.category) {
+          // Honest: without category hard-filter cannot run a truthful search.
+          setMatchNeedCategory(true);
+          setMatchPreviewItems([]);
+          setMatchPreviewRan(true);
+          setAssistantState("suggested");
+          return;
+        }
+
+        const preview = await previewMatchCandidates(
+          {
+            post_type: matchOrientation,
+            category: mapped.category,
+            description: mapped.description ?? description,
+            location_text: mapped.location_text ?? null,
+            event_time_start: mapped.event_time_start ?? null,
+            event_time_end: mapped.event_time_end ?? null,
+          },
+          token,
+        );
+        setMatchPreviewItems(preview.items);
+        setMatchPreviewRan(true);
+        setMatchNeedCategory(false);
+        setAssistantState("suggested");
+      } catch {
+        setAssistantState("error");
+      }
+      return;
+    }
+
     try {
       const result = await suggestFromText(description, token);
       if (result.source === "disabled") {
@@ -518,10 +632,12 @@ export function CreateDraftForm() {
                 <button
                   type="button"
                   data-testid="assistant-intent-match"
-                  disabled
-                  aria-disabled="true"
-                  title={t("createPost.assistant.findMatchDeferred")}
-                  className="rounded-xl border border-line bg-slate-100 px-3 py-2.5 text-left text-xs font-medium text-ink/40 cursor-not-allowed"
+                  onClick={() => handleSelectIntent("match")}
+                  className={`rounded-xl border px-3 py-2.5 text-left text-xs font-medium transition-colors ${
+                    assistantIntent === "match"
+                      ? "border-accent bg-white font-semibold text-ink shadow-sm"
+                      : "border-line bg-white text-ink/80 hover:border-accent/40"
+                  }`}
                 >
                   {t("createPost.assistant.intents.findMatch")}
                 </button>
@@ -555,11 +671,50 @@ export function CreateDraftForm() {
                 className="text-[11px] leading-relaxed text-ink/50"
                 data-testid="assistant-helper"
               >
-                {t("createPost.assistant.findMatchDeferred")}
+                {assistantIntent === "match"
+                  ? t("createPost.assistant.findMatchHelper")
+                  : t("createPost.assistant.helperTips")}
               </p>
               <p className="text-[11px] leading-relaxed text-ink/50" data-testid="assistant-helper-tips">
                 {t("createPost.assistant.helperTips")}
               </p>
+
+              {assistantIntent === "match" && aiAvailable && (
+                <div
+                  className="flex flex-wrap gap-2"
+                  role="group"
+                  aria-label={t("createPost.assistant.matchOrientationLabel")}
+                  data-testid="assistant-match-orientation"
+                >
+                  <span className="w-full text-[11px] font-medium text-ink/60">
+                    {t("createPost.assistant.matchOrientationLabel")}
+                  </span>
+                  <button
+                    type="button"
+                    data-testid="match-orientation-lost"
+                    onClick={() => handleMatchOrientation("lost")}
+                    className={`rounded-full border px-3 py-1 text-[11px] font-semibold transition-colors ${
+                      matchOrientation === "lost"
+                        ? "border-accent bg-white text-accent"
+                        : "border-line bg-white text-ink/70 hover:border-accent/40"
+                    }`}
+                  >
+                    {t("createPost.assistant.matchOrientationLost")}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="match-orientation-found"
+                    onClick={() => handleMatchOrientation("found")}
+                    className={`rounded-full border px-3 py-1 text-[11px] font-semibold transition-colors ${
+                      matchOrientation === "found"
+                        ? "border-accent bg-white text-accent"
+                        : "border-line bg-white text-ink/70 hover:border-accent/40"
+                    }`}
+                  >
+                    {t("createPost.assistant.matchOrientationFound")}
+                  </button>
+                </div>
+              )}
 
               {assistantIntent && aiAvailable && (
                 <div className="space-y-2">
@@ -591,15 +746,21 @@ export function CreateDraftForm() {
                     className="rounded-full border border-accent/40 bg-white px-3.5 py-1.5 text-xs font-semibold text-accent transition-colors hover:bg-accent/10 disabled:opacity-50"
                   >
                     {assistantState === "loading"
-                      ? t("createPost.assistant.loading")
-                      : t("createPost.assistant.submit")}
+                      ? assistantIntent === "match"
+                        ? t("createPost.assistant.loadingMatch")
+                        : t("createPost.assistant.loading")
+                      : assistantIntent === "match"
+                        ? t("createPost.assistant.submitMatch")
+                        : t("createPost.assistant.submit")}
                   </button>
                   {assistantState === "empty" && (
                     <p className="text-xs text-ink/50">{t("createPost.assistant.emptyNote")}</p>
                   )}
                   {assistantState === "error" && (
                     <p className="text-xs text-red-600" data-testid="ai-assistant-error" role="alert">
-                      {t("createPost.assistant.errorNote")}
+                      {assistantIntent === "match"
+                        ? t("createPost.assistant.matchErrorNote")
+                        : t("createPost.assistant.errorNote")}
                     </p>
                   )}
                 </div>
@@ -608,12 +769,163 @@ export function CreateDraftForm() {
               {assistantIntent && !aiAvailable && (
                 <p className="text-xs text-ink/50">{t("createPost.assistant.textUnavailable")}</p>
               )}
+
+              {assistantIntent === "match" && matchPreviewRan && (
+                <div
+                  className="space-y-2 rounded-xl border border-line bg-white p-3"
+                  data-testid="assistant-match-preview"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <h3 className="text-xs font-semibold text-ink">
+                        {t("createPost.assistant.matchResultsTitle")}
+                      </h3>
+                      <p className="mt-0.5 text-[11px] leading-relaxed text-ink/55">
+                        {t("createPost.assistant.matchResultsIntro")}
+                      </p>
+                    </div>
+                    <span
+                      className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-ink/60"
+                      data-testid="assistant-match-preview-badge"
+                    >
+                      {t("createPost.assistant.matchPreviewRan")}
+                    </span>
+                  </div>
+
+                  {matchNeedCategory && (
+                    <p className="text-xs text-amber-800" data-testid="assistant-match-need-category">
+                      {t("createPost.assistant.matchNeedCategory")}
+                    </p>
+                  )}
+
+                  {!matchNeedCategory && matchPreviewItems && matchPreviewItems.length === 0 && (
+                    <p className="text-xs text-ink/60" data-testid="assistant-match-empty">
+                      {t("createPost.assistant.matchNoResults")}
+                    </p>
+                  )}
+
+                  {matchPreviewItems && matchPreviewItems.length > 0 && (
+                    <ul className="space-y-2" data-testid="assistant-match-list">
+                      {matchPreviewItems.map((item) => (
+                        <li
+                          key={item.candidate_post_id}
+                          className="rounded-xl border border-line bg-surface p-3 space-y-2"
+                          data-testid="assistant-match-item"
+                          data-candidate-id={item.candidate_post_id}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <h4 className="text-xs font-bold leading-tight text-ink">
+                              {item.candidate_post.title_public}
+                            </h4>
+                            <span
+                              className={`inline-block shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide border ${
+                                item.score_level === "high"
+                                  ? "bg-emerald-50 text-emerald-600 border-emerald-100"
+                                  : item.score_level === "medium"
+                                    ? "bg-blue-50 text-blue-600 border-blue-100"
+                                    : "bg-slate-50 text-slate-600 border-slate-100"
+                              }`}
+                              data-testid="assistant-match-score"
+                            >
+                              {t(`matching.levels.${item.score_level}`, {
+                                defaultValue: item.score_level,
+                              })}{" "}
+                              ({item.score}%)
+                            </span>
+                          </div>
+                          {item.candidate_post.description_public && (
+                            <p className="line-clamp-2 text-[11px] text-slate-500">
+                              {item.candidate_post.description_public}
+                            </p>
+                          )}
+                          {item.candidate_post.location_public && (
+                            <p className="text-[11px] text-slate-500">
+                              {item.candidate_post.location_public}
+                            </p>
+                          )}
+                          <div
+                            className={`grid gap-1 rounded-lg border border-line bg-slate-50/50 p-1.5 text-center text-[10px] font-semibold uppercase tracking-wider text-slate-400 ${
+                              item.score_breakdown_json.semantic_score !== undefined &&
+                              item.score_breakdown_json.semantic_score !== null
+                                ? "grid-cols-6"
+                                : "grid-cols-5"
+                            }`}
+                            data-testid="assistant-match-breakdown"
+                          >
+                            <div>
+                              <div className="text-slate-500">{t("matching.breakdown.category")}</div>
+                              <div className="font-bold text-slate-700">
+                                {item.score_breakdown_json.category_score}%
+                              </div>
+                            </div>
+                            <div>
+                              <div className="text-slate-500">{t("matching.breakdown.location")}</div>
+                              <div className="font-bold text-slate-700">
+                                {item.score_breakdown_json.location_score}%
+                              </div>
+                            </div>
+                            <div>
+                              <div className="text-slate-500">{t("matching.breakdown.time")}</div>
+                              <div className="font-bold text-slate-700">
+                                {item.score_breakdown_json.time_score}%
+                              </div>
+                            </div>
+                            <div>
+                              <div className="text-slate-500">{t("matching.breakdown.keyword")}</div>
+                              <div className="font-bold text-slate-700">
+                                {item.score_breakdown_json.keyword_score}%
+                              </div>
+                            </div>
+                            {item.score_breakdown_json.semantic_score !== undefined &&
+                              item.score_breakdown_json.semantic_score !== null && (
+                                <div>
+                                  <div className="text-slate-500">
+                                    {t("matching.breakdown.semantic")}
+                                  </div>
+                                  <div className="font-bold text-slate-700">
+                                    {item.score_breakdown_json.semantic_score}%
+                                  </div>
+                                </div>
+                              )}
+                            <div>
+                              <div className="text-slate-500">{t("matching.breakdown.identity")}</div>
+                              <div className="font-bold text-slate-700">
+                                {item.score_breakdown_json.identity_score_if_available}%
+                              </div>
+                            </div>
+                          </div>
+                          <div className="flex justify-end">
+                            <a
+                              href={`/posts/${item.candidate_post_id}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="rounded border border-accent/20 bg-accent/10 px-2 py-1 text-[11px] font-semibold text-accent hover:bg-accent/20"
+                              data-testid="assistant-match-view-post"
+                            >
+                              {t("createPost.assistant.matchViewPost")}
+                            </a>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+
+                  <button
+                    type="button"
+                    data-testid="assistant-match-continue-draft"
+                    onClick={handleContinueWithDraft}
+                    className="w-full rounded-full border border-line bg-white px-3 py-2 text-xs font-semibold text-ink transition-colors hover:border-accent/40 hover:bg-accent/5"
+                  >
+                    {t("createPost.assistant.matchContinueDraft")}
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
-          {(assistantHint || missingFields.length > 0 || datetimeSkipNote || assistantState === "suggested") && (
+          {(assistantHint || missingFields.length > 0 || datetimeSkipNote || (assistantState === "suggested" && assistantIntent !== "match")) && (
             <div className="mt-3 space-y-1.5 rounded-xl border border-accent/20 bg-white/80 p-3">
-              {assistantState === "suggested" && (
+              {assistantState === "suggested" && assistantIntent !== "match" && (
                 <p className="text-xs font-medium text-accent" data-testid="ai-assistant-badge">
                   {t("createPost.assistant.badge")}
                 </p>

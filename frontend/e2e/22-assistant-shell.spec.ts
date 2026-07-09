@@ -77,9 +77,9 @@ const FORBIDDEN_PROVIDER_TOKENS = [
 ];
 
 /**
- * Stage C: guided assistant shell + Stage B expanded field adoption.
+ * Stage C shell + Stage B expanded field adoption + Stage D match intent enablement.
  * Secondary step-2 suggest buttons stay in place for slice regression (11/15/17/20).
- * Stage D match-first is intentionally deferred (disabled intent).
+ * Detailed match-first preview coverage lives in 23-assistant-match-first.spec.ts.
  */
 test.describe("Stage C assistant shell and expanded autofill", () => {
   test("PW-01: shell shows exactly three intents and Vietnamese helper diacritics", async ({
@@ -92,7 +92,7 @@ test.describe("Stage C assistant shell and expanded autofill", () => {
     await setSessionToken(page, user.token);
     await mockCapabilities(page);
 
-    const shell = await openAssistant(page);
+    await openAssistant(page);
 
     await expect(page.getByTestId("assistant-intent-match")).toBeVisible();
     await expect(page.getByTestId("assistant-intent-lost")).toBeVisible();
@@ -105,15 +105,18 @@ test.describe("Stage C assistant shell and expanded autofill", () => {
     // Exactly three intent buttons in the intent group.
     await expect(page.getByTestId("ai-assistant-intents").getByRole("button")).toHaveCount(3);
 
-    const helper = await page.getByTestId("assistant-helper").textContent();
-    expect(helper).toMatch(/[ăâêôơưđáàảãạéèẻẽẹíìỉĩịóòỏõọúùủũụýỳỷỹỵĂÂÊÔƠƯĐ]/);
-
     const tips = await page.getByTestId("assistant-helper-tips").textContent();
     expect(tips).toMatch(/[ăâêôơưđáàảãạéèẻẽẹíìỉĩịóòỏõọúùủũụýỳỷỹỵĂÂÊÔƠƯĐ]/);
 
-    // Match-now is honestly deferred — visible but disabled, no fake matches.
-    await expect(page.getByTestId("assistant-intent-match")).toBeDisabled();
-    await expect(shell.getByText(/not available in this step yet|chưa khả dụng/i)).toBeVisible();
+    // Stage D: match intent is enabled (no longer deferred/disabled).
+    await expect(page.getByTestId("assistant-intent-match")).toBeEnabled();
+    await page.getByTestId("assistant-intent-match").click();
+    const helper = await page.getByTestId("assistant-helper").textContent();
+    expect(helper).toMatch(/[ăâêôơưđáàảãạéèẻẽẹíìỉĩịóòỏõọúùủũụýỳỷỹỵĂÂÊÔƠƯĐ]/);
+    await expect(page.getByTestId("assistant-match-orientation")).toBeVisible();
+    await expect(page.getByTestId("ai-assistant-input")).toBeVisible();
+    // Must not claim a search already ran before the user submits.
+    await expect(page.getByTestId("assistant-match-preview")).toHaveCount(0);
   });
 
   test("lost intent preselects post_type=lost; found preselects found", async ({ page, request }) => {

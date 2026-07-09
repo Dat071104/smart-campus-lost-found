@@ -206,6 +206,45 @@ export interface MatchCandidateRunResponse {
   message: string | null;
 }
 
+/** Stage D: deterministic match preview before draft creation (no persisted candidates). */
+export interface MatchPreviewRequest {
+  post_type: PostType;
+  category: PostCategory;
+  description?: string | null;
+  location_text?: string | null;
+  event_time_start?: string | null;
+  event_time_end?: string | null;
+}
+
+export interface MatchPreviewItem {
+  candidate_post_id: string;
+  score: number;
+  score_level: string;
+  score_breakdown_json: {
+    category_score: number;
+    location_score: number;
+    time_score: number;
+    keyword_score: number;
+    identity_score_if_available: number;
+    semantic_score?: number | null;
+  };
+  candidate_post: PublicPostItem;
+}
+
+export interface MatchPreviewResponse {
+  count: number;
+  items: MatchPreviewItem[];
+  message: string | null;
+}
+
+export function previewMatchCandidates(payload: MatchPreviewRequest, authToken: string) {
+  return apiRequest<MatchPreviewResponse>("/api/v1/match-candidates/preview", {
+    method: "POST",
+    authToken,
+    body: JSON.stringify(payload),
+  });
+}
+
 export function runMatchCandidates(postId: string, authToken: string) {
   return apiRequest<MatchCandidateRunResponse>(`/api/v1/posts/${postId}/match-candidates/run`, {
     method: "POST",
