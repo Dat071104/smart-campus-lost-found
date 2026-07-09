@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 
-import { registerAndLogin } from "./support/api";
+import { redeemAccessCode, registerAndLogin } from "./support/api";
 import {
   assertFeedShowsMarker,
   assertNoProviderLeakInBody,
@@ -49,6 +49,7 @@ test.describe("Stage F: opt-in live hosted smoke", () => {
   test("LIVE-01: hosted text path fills draft and can publish", async ({ page, request }) => {
     const marker = uniquePublicMarker("STAGEF-LIVE-TEXT");
     const user = await registerAndLogin(request, uniqueEmail("e2e-stagef-text"));
+    await redeemAccessCode(request, user.token);
     await setSessionToken(page, user.token);
 
     // Real capabilities from live backend — do not mock AI routes.
@@ -101,6 +102,7 @@ test.describe("Stage F: opt-in live hosted smoke", () => {
     const editedLocation = `Gate C live ${marker}`;
 
     const user = await registerAndLogin(request, uniqueEmail("e2e-stagef-vision"));
+    await redeemAccessCode(request, user.token);
     await setSessionToken(page, user.token);
 
     await openAssistant(page);
@@ -162,6 +164,7 @@ test.describe("Stage F: opt-in live hosted smoke", () => {
 
     const marker = uniquePublicMarker("STAGEF-LIVE-VFB");
     const user = await registerAndLogin(request, uniqueEmail("e2e-stagef-vfb"));
+    await redeemAccessCode(request, user.token);
     await setSessionToken(page, user.token);
 
     await openAssistant(page);

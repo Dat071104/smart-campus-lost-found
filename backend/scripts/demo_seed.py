@@ -51,6 +51,8 @@ TRUNCATE TABLE
   posts,
   background_jobs,
   post_images,
+  access_code_redemptions,
+  access_codes,
   users
 RESTART IDENTITY CASCADE
 """

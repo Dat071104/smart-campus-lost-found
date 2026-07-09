@@ -108,3 +108,31 @@ export async function reportPostViaApi(
 
 export const E2E_ADMIN_EMAIL = "e2e-admin@example.edu";
 export const E2E_ADMIN_PASSWORD = "Password123!";
+
+/**
+ * Fixed deterministic access code seeded by e2e_seed.py.
+ * Not a real secret — only used in the E2E test DB to pass the governance gate.
+ */
+export const E2E_ACCESS_CODE = "E2E-LIVE-ACCESS";
+
+/**
+ * Redeem the E2E access code for a given user so AI routes pass governance.
+ * Safe to call multiple times — the backend enforces one redemption per user
+ * per code, so a duplicate call returns `{ ok: false, reason: "invalid_or_expired_code" }`
+ * which is harmless.
+ */
+export async function redeemAccessCode(
+  request: APIRequestContext,
+  token: string
+): Promise<void> {
+  const response = await request.post(`${API_BASE_URL}/api/v1/access-codes/redeem`, {
+    headers: { Authorization: `Bearer ${token}` },
+    data: { code: E2E_ACCESS_CODE },
+  });
+  // Silently accept both "redeemed" and "already redeemed" outcomes.
+  if (!response.ok()) {
+    throw new Error(
+      `Access code redeem failed: ${response.status()} ${await response.text()}`
+    );
+  }
+}
