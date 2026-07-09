@@ -56,7 +56,7 @@ async def suggest_from_image(
             latency_ms=None,
         )
 
-    file_bytes, _detected_mime = await read_and_validate_upload(file)
+    file_bytes, detected_mime = await read_and_validate_upload(file)
     started = time.perf_counter()
 
     try:
@@ -68,6 +68,7 @@ async def suggest_from_image(
         vision_result = suggest_vision_autofill(
             VisionSuggestionRequest(
                 image_bytes=file_bytes,
+                image_mime_type=detected_mime,
                 locale=_get_request_locale(current_user),
                 ocr_text=ocr_text_for_provider,
             ),

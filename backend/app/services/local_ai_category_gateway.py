@@ -115,17 +115,18 @@ def suggest_category_ai(
         locale=request.locale,
         category_candidates=category_candidates,
     )
-    ai_client = client or HttpLocalAICategoryClient(provider_name=cfg.local_ai_provider)
+    provider_name = _resolve_text_provider(cfg)
+    ai_client = client or HttpLocalAICategoryClient(provider_name=provider_name)
     started = time.perf_counter()
 
     try:
         raw_output = ai_client.generate_category_output(
             prompt=prompt,
-            timeout_ms=cfg.local_ai_timeout_ms,
+            timeout_ms=_resolve_text_timeout_ms(cfg),
             mode=mode,
-            model=cfg.local_ai_model,
-            model_path=cfg.local_ai_model_path,
-            url=cfg.local_ai_url,
+            model=_resolve_text_model(cfg),
+            model_path=_resolve_text_model_path(cfg),
+            url=_resolve_text_url(cfg),
         )
     except TimeoutError:
         latency_ms = _elapsed_ms(started)
@@ -206,6 +207,31 @@ def _normalize_candidates(category_candidates: Sequence[str] | None) -> tuple[st
     if not normalized:
         return DEFAULT_CATEGORY_CANDIDATES
     return tuple(normalized)
+
+
+def _resolve_text_provider(settings: Settings) -> str:
+    return getattr(settings, "ai_text_provider", None) or getattr(settings, "local_ai_provider", "ollama")
+
+
+def _resolve_text_model(settings: Settings) -> str:
+    return getattr(settings, "ai_text_model", None) or getattr(settings, "local_ai_model", "gemma3:4b")
+
+
+def _resolve_text_model_path(settings: Settings) -> str | None:
+    ai_specific = getattr(settings, "ai_text_model_path", None)
+    if ai_specific is not None:
+        return ai_specific
+    return getattr(settings, "local_ai_model_path", None)
+
+
+def _resolve_text_url(settings: Settings) -> str:
+    return getattr(settings, "ai_text_url", None) or getattr(
+        settings, "local_ai_url", "http://localhost:11434"
+    )
+
+
+def _resolve_text_timeout_ms(settings: Settings) -> int:
+    return int(getattr(settings, "local_ai_timeout_ms", 12000))
 
 
 def _build_prompt(

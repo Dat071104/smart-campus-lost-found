@@ -33,6 +33,7 @@ class VisionSuggestionResult(TypedDict):
 @dataclass(frozen=True)
 class VisionSuggestionRequest:
     image_bytes: bytes
+    image_mime_type: str = "image/jpeg"
     locale: str = "vi"
     # M3.4 Option A: pre-sanitized OCR text for the hosted-provider (text-only) path.
     # When non-empty, the DeepSeekVisionClient uses this text in the prompt and sends
@@ -47,6 +48,7 @@ class VisionAIClient(Protocol):
         *,
         prompt: str,
         image_bytes: bytes,
+        image_mime_type: str,
         timeout_ms: int,
         mode: LocalAIMode,
         model: str,
@@ -83,6 +85,7 @@ class HttpVisionClient:
         *,
         prompt: str,
         image_bytes: bytes,
+        image_mime_type: str,
         timeout_ms: int,
         mode: LocalAIMode,
         model: str,
@@ -93,6 +96,7 @@ class HttpVisionClient:
         return provider.generate(
             prompt=prompt,
             image_bytes=image_bytes,
+            image_mime_type=image_mime_type,
             timeout_ms=timeout_ms,
             mode=mode,
             model=model,
@@ -123,6 +127,7 @@ class DeepSeekVisionClient:
         *,
         prompt: str,
         image_bytes: bytes,
+        image_mime_type: str,
         timeout_ms: int,
         mode: LocalAIMode,
         model: str,
@@ -140,6 +145,7 @@ class DeepSeekVisionClient:
         return provider.generate(
             prompt=prompt,
             image_bytes=None,
+            image_mime_type=None,
             timeout_ms=timeout_ms,
             mode=mode,
             model=model,
@@ -177,7 +183,7 @@ def suggest_vision_autofill(
             latency_ms=None,
         )
 
-    provider_name = getattr(settings, "local_ai_provider", "ollama")
+    provider_name = _resolve_vision_provider(settings)
 
     # --- M3.4 Option A: OCR-to-DeepSeek text path ---
     # When provider=deepseek, the hosted path requires sanitized OCR text.
@@ -214,11 +220,12 @@ def suggest_vision_autofill(
         raw_output = ai_client.generate_vision_output(
             prompt=prompt,
             image_bytes=request.image_bytes,
-            timeout_ms=settings.local_ai_timeout_ms,
+            image_mime_type=request.image_mime_type,
+            timeout_ms=_resolve_vision_timeout_ms(settings),
             mode=mode,
-            model=settings.local_ai_model,
-            model_path=settings.local_ai_model_path,
-            url=settings.local_ai_url,
+            model=_resolve_vision_model(settings),
+            model_path=_resolve_vision_model_path(settings),
+            url=_resolve_vision_url(settings),
         )
     except TimeoutError:
         latency_ms = _elapsed_ms(started)
@@ -320,6 +327,31 @@ def _extract_fields(payload: dict[str, object]) -> tuple[bool, str, str]:
     category = _validate_category(raw_category)
     description = _sanitize_description(raw_description)
     return True, category, description
+
+
+def _resolve_vision_provider(settings: VisionSettings) -> str:
+    return getattr(settings, "ai_vision_provider", None) or getattr(settings, "local_ai_provider", "ollama")
+
+
+def _resolve_vision_model(settings: VisionSettings) -> str:
+    return getattr(settings, "ai_vision_model", None) or getattr(settings, "local_ai_model", "gemma3:4b")
+
+
+def _resolve_vision_model_path(settings: VisionSettings) -> str | None:
+    ai_specific = getattr(settings, "ai_vision_model_path", None)
+    if ai_specific is not None:
+        return ai_specific
+    return getattr(settings, "local_ai_model_path", None)
+
+
+def _resolve_vision_url(settings: VisionSettings) -> str:
+    return getattr(settings, "ai_vision_url", None) or getattr(
+        settings, "local_ai_url", "http://localhost:11434"
+    )
+
+
+def _resolve_vision_timeout_ms(settings: VisionSettings) -> int:
+    return int(getattr(settings, "local_ai_timeout_ms", 12000))
 
 
 def _validate_category(raw_category: object) -> str:

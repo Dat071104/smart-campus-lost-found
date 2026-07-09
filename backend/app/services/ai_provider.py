@@ -31,6 +31,7 @@ class ProviderClient(Protocol):
         model_path: str | None,
         url: str,
         image_bytes: bytes | None = None,
+        image_mime_type: str | None = None,
     ) -> str:
         """Return raw model output text for the given prompt (and optional image)."""
 
@@ -52,6 +53,7 @@ class OllamaProvider:
         model_path: str | None,
         url: str,
         image_bytes: bytes | None = None,
+        image_mime_type: str | None = None,
     ) -> str:
         payload: dict[str, object] = {
             "model": model,
@@ -64,7 +66,7 @@ class OllamaProvider:
 
         # LOCAL_AI_MODEL_PATH is config-only in this task. It is reserved for a
         # future external launcher path and is never loaded from this repo here.
-        _ = (mode, model_path)
+        _ = (mode, model_path, image_mime_type)
 
         response = httpx.post(
             f"{url.rstrip('/')}/api/generate",
@@ -97,6 +99,7 @@ class DeepSeekProvider:
         model_path: str | None,
         url: str,
         image_bytes: bytes | None = None,
+        image_mime_type: str | None = None,
     ) -> str:
         if image_bytes is not None:
             raise RuntimeError("DeepSeekProvider does not accept image input.")
@@ -106,12 +109,10 @@ class DeepSeekProvider:
         if not api_key:
             raise RuntimeError("DeepSeek API key is not configured.")
 
-        host = urlsplit(url).hostname
-        if host is None or host.lower() not in _parse_allowed_hosts(settings.ai_egress_allowed_hosts):
-            raise RuntimeError("DeepSeek egress host is not in the configured allowlist.")
+        _validate_allowlisted_host(url, settings.ai_egress_allowed_hosts, "DeepSeek")
 
         # LOCAL_AI_MODEL_PATH is config-only in this task, mirroring OllamaProvider.
-        _ = (mode, model_path)
+        _ = (mode, model_path, image_mime_type)
 
         payload: dict[str, object] = {
             "model": model,
@@ -139,13 +140,97 @@ class DeepSeekProvider:
         return content
 
 
+class GeminiProvider:
+    """Wraps Gemini's native `generateContent` HTTP contract.
+
+    We call Gemini directly instead of the OpenAI-compat layer because the
+    official docs recommend the native API when we are not already bound to
+    OpenAI SDKs. This path supports both text-only and image-understanding
+    requests while keeping the repo's existing JSON parsing gates in place.
+    """
+
+    def generate(
+        self,
+        *,
+        prompt: str,
+        timeout_ms: int,
+        mode: LocalAIMode,
+        model: str,
+        model_path: str | None,
+        url: str,
+        image_bytes: bytes | None = None,
+        image_mime_type: str | None = None,
+    ) -> str:
+        settings = get_settings()
+        api_key = settings.gemini_api_key
+        if not api_key:
+            raise RuntimeError("Gemini API key is not configured.")
+
+        _validate_allowlisted_host(url, settings.ai_egress_allowed_hosts, "Gemini")
+
+        # LOCAL_AI_MODEL_PATH is config-only in this task, mirroring the other providers.
+        _ = (mode, model_path)
+
+        parts: list[dict[str, object]] = [{"text": prompt}]
+        if image_bytes is not None:
+            mime_type = (image_mime_type or "").strip() or "image/jpeg"
+            parts.append(
+                {
+                    "inline_data": {
+                        "mime_type": mime_type,
+                        "data": base64.b64encode(image_bytes).decode("ascii"),
+                    }
+                }
+            )
+
+        payload: dict[str, object] = {
+            "contents": [{"parts": parts}],
+            "generationConfig": {
+                "temperature": 0.0,
+                "responseMimeType": "application/json",
+            },
+        }
+
+        response = httpx.post(
+            f"{url.rstrip('/')}/models/{model}:generateContent",
+            json=payload,
+            headers={"x-goog-api-key": api_key},
+            timeout=timeout_ms / 1000.0,
+        )
+        response.raise_for_status()
+        data = response.json()
+        candidates = data.get("candidates")
+        if not isinstance(candidates, list) or not candidates or not isinstance(candidates[0], dict):
+            raise RuntimeError("Gemini response missing 'candidates'.")
+        candidate = candidates[0]
+        content = candidate.get("content")
+        parts = content.get("parts") if isinstance(content, dict) else None
+        if not isinstance(parts, list) or not parts:
+            raise RuntimeError("Gemini response missing content parts.")
+        text_chunks = [
+            part.get("text")
+            for part in parts
+            if isinstance(part, dict) and isinstance(part.get("text"), str)
+        ]
+        if not text_chunks:
+            raise RuntimeError("Gemini response missing text content.")
+        return "\n".join(text_chunks)
+
+
 def _parse_allowed_hosts(raw: str) -> set[str]:
     return {host.strip().lower() for host in raw.split(",") if host.strip()}
+
+
+def _validate_allowlisted_host(url: str, raw_allowed_hosts: str, provider_label: str) -> None:
+    host = urlsplit(url).hostname
+    if host is None or host.lower() not in _parse_allowed_hosts(raw_allowed_hosts):
+        raise RuntimeError(f"{provider_label} egress host is not in the configured allowlist.")
 
 
 _PROVIDERS: dict[str, ProviderClient] = {
     "ollama": OllamaProvider(),
     "deepseek": DeepSeekProvider(),
+    "gemini": GeminiProvider(),
 }
 
 

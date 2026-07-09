@@ -54,7 +54,15 @@ class FakeVisionClient:
         return self.response
 
 
-def _settings(*, use_local_ai: bool = True, mode: str = "local_demo", provider: str = "ollama") -> SimpleNamespace:
+def _settings(
+    *,
+    use_local_ai: bool = True,
+    mode: str = "local_demo",
+    provider: str = "ollama",
+    vision_provider: str | None = None,
+    vision_model: str | None = None,
+    vision_url: str | None = None,
+) -> SimpleNamespace:
     return SimpleNamespace(
         use_local_ai=use_local_ai,
         local_ai_mode=mode,
@@ -63,6 +71,10 @@ def _settings(*, use_local_ai: bool = True, mode: str = "local_demo", provider: 
         local_ai_timeout_ms=12000,
         local_ai_model_path=None,
         local_ai_url="http://localhost:11434",
+        ai_vision_provider=vision_provider,
+        ai_vision_model=vision_model,
+        ai_vision_model_path=None,
+        ai_vision_url=vision_url,
     )
 
 
@@ -79,6 +91,10 @@ def _deepseek_settings(
         local_ai_timeout_ms=15000,
         local_ai_model_path=None,
         local_ai_url="https://api.deepseek.com",
+        ai_vision_provider=None,
+        ai_vision_model=None,
+        ai_vision_model_path=None,
+        ai_vision_url=None,
     )
 
 
@@ -117,6 +133,7 @@ def test_http_vision_client_sends_base64_image_and_temperature_zero(monkeypatch)
     raw_output = HttpVisionClient().generate_vision_output(
         prompt="prompt",
         image_bytes=b"abc123",
+        image_mime_type="image/png",
         timeout_ms=12000,
         mode="local_demo",
         model="gemma3:4b",
@@ -371,6 +388,57 @@ def test_default_client_routes_through_configured_provider(monkeypatch):
     assert captured["json"]["images"] == ["YWJjMTIz"]
 
 
+def test_vision_specific_provider_overrides_local_defaults_with_gemini(monkeypatch):
+    captured: dict[str, object] = {}
+
+    def _fake_post(url: str, *, json: dict[str, object], headers: dict[str, str], timeout: float):
+        captured["url"] = url
+        captured["json"] = json
+        captured["headers"] = headers
+        return SimpleNamespace(
+            raise_for_status=lambda: None,
+            json=lambda: {
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [
+                                {"text": '{"category":"wallet","description":"Brown wallet"}'}
+                            ]
+                        }
+                    }
+                ]
+            },
+        )
+
+    monkeypatch.setattr("app.services.ai_provider.httpx.post", _fake_post)
+    monkeypatch.setattr(
+        "app.services.ai_provider.get_settings",
+        lambda: SimpleNamespace(
+            gemini_api_key="gemini-test-key",
+            ai_egress_allowed_hosts="api.deepseek.com,generativelanguage.googleapis.com",
+        ),
+    )
+
+    result = suggest_vision_autofill(
+        VisionSuggestionRequest(image_bytes=b"abc123", image_mime_type="image/png"),
+        settings=_settings(
+            provider="ollama",
+            vision_provider="gemini",
+            vision_model="gemini-2.5-flash-lite",
+            vision_url="https://generativelanguage.googleapis.com/v1beta",
+        ),
+    )
+
+    assert result["ok"] is True
+    assert result["category"] == "wallet"
+    assert result["description"] == "Brown wallet"
+    assert captured["url"] == (
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent"
+    )
+    assert captured["headers"] == {"x-goog-api-key": "gemini-test-key"}
+    assert captured["json"]["contents"][0]["parts"][1]["inline_data"]["mime_type"] == "image/png"
+
+
 def test_default_client_fails_closed_for_unknown_provider():
     result = suggest_vision_autofill(
         VisionSuggestionRequest(image_bytes=b"abc123"),
@@ -419,7 +487,18 @@ def test_deepseek_vision_client_never_passes_image_bytes_to_provider(monkeypatch
     captured: dict[str, object] = {}
 
     class FakeProvider:
-        def generate(self, *, prompt, image_bytes, timeout_ms, mode, model, model_path, url):
+        def generate(
+            self,
+            *,
+            prompt,
+            image_bytes,
+            image_mime_type,
+            timeout_ms,
+            mode,
+            model,
+            model_path,
+            url,
+        ):
             captured["image_bytes"] = image_bytes
             captured["prompt"] = prompt
             return '{"category":"wallet","description":"Found wallet"}'
@@ -433,6 +512,7 @@ def test_deepseek_vision_client_never_passes_image_bytes_to_provider(monkeypatch
     client.generate_vision_output(
         prompt="test prompt with OCR text",
         image_bytes=b"REAL_PIXEL_DATA_MUST_NOT_REACH_PROVIDER",
+        image_mime_type="image/png",
         timeout_ms=12000,
         mode="internal_server",
         model="deepseek-v4-flash",
@@ -452,7 +532,7 @@ def test_deepseek_vision_client_prompt_contains_ocr_text_not_raw_bytes(monkeypat
     captured: dict[str, object] = {}
 
     class FakeProvider:
-        def generate(self, *, prompt, image_bytes, **_kw):
+        def generate(self, *, prompt, image_bytes, image_mime_type, **_kw):
             captured["prompt"] = prompt
             captured["image_bytes"] = image_bytes
             return '{"category":"wallet","description":"Found wallet near gate"}'
@@ -471,6 +551,7 @@ def test_deepseek_vision_client_prompt_contains_ocr_text_not_raw_bytes(monkeypat
             ocr_text=sanitized_ocr,
         ),
         image_bytes=b"\xff\xd8\xff\xe0JFIF",  # JPEG magic bytes — must NOT appear in prompt
+        image_mime_type="image/jpeg",
         timeout_ms=12000,
         mode="internal_server",
         model="deepseek-v4-flash",
@@ -536,7 +617,7 @@ def test_deepseek_path_ocr_pii_never_reaches_provider(monkeypatch):
     captured: dict[str, object] = {}
 
     class FakeProvider:
-        def generate(self, *, prompt, image_bytes, **_kw):
+        def generate(self, *, prompt, image_bytes, image_mime_type, **_kw):
             captured["prompt"] = prompt
             captured["image_bytes"] = image_bytes
             return '{"category":"student_card","description":"Student card found"}'

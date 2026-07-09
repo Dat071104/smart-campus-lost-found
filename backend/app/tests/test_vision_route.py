@@ -35,6 +35,10 @@ def _settings(*, use_local_ai: bool = True, mode: str = "local_demo", provider: 
         local_ai_timeout_ms=12000,
         local_ai_model_path=None,
         local_ai_url="http://localhost:11434",
+        ai_vision_provider=None,
+        ai_vision_model=None,
+        ai_vision_model_path=None,
+        ai_vision_url=None,
     )
 
 
@@ -47,6 +51,10 @@ def _deepseek_settings() -> SimpleNamespace:
         local_ai_timeout_ms=15000,
         local_ai_model_path=None,
         local_ai_url="https://api.deepseek.com",
+        ai_vision_provider=None,
+        ai_vision_model=None,
+        ai_vision_model_path=None,
+        ai_vision_url=None,
     )
 
 
@@ -98,6 +106,7 @@ def test_vision_suggest_returns_merged_sanitized_suggestion(client, auth_headers
 
     def _mock_vision(request, *, settings):
         assert request.image_bytes.startswith(b"\x89PNG")
+        assert request.image_mime_type == "image/png"
         assert settings.local_ai_model == "gemma3:4b"
         return {
             "ok": True,

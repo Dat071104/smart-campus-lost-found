@@ -28,6 +28,9 @@ def _settings(
     mode: str = "local_demo",
     provider: str = "ollama",
     url: str = "http://localhost:11434",
+    text_provider: str | None = None,
+    text_model: str | None = None,
+    text_url: str | None = None,
 ) -> SimpleNamespace:
     return SimpleNamespace(
         use_local_ai=use_local_ai,
@@ -37,6 +40,10 @@ def _settings(
         local_ai_timeout_ms=12000,
         local_ai_model_path=None,
         local_ai_url=url,
+        ai_text_provider=text_provider,
+        ai_text_model=text_model,
+        ai_text_model_path=None,
+        ai_text_url=text_url,
     )
 
 
@@ -256,6 +263,38 @@ def test_default_client_routes_through_configured_deepseek_provider(monkeypatch)
     assert captured["url"] == "https://api.deepseek.com/chat/completions"
     assert captured["headers"] == {"Authorization": "Bearer sk-test-key"}
     assert "images" not in captured["json"]
+
+
+def test_text_ai_specific_provider_overrides_local_defaults(monkeypatch):
+    captured: dict[str, object] = {}
+
+    def _fake_post(url: str, *, json: dict[str, object], headers: dict[str, str], timeout: float):
+        captured["url"] = url
+        captured["json"] = json
+        captured["headers"] = headers
+        return SimpleNamespace(
+            raise_for_status=lambda: None,
+            json=lambda: {"choices": [{"message": {"content": '{"category":"wallet"}'}}]},
+        )
+
+    _patch_deepseek_post(monkeypatch, _fake_post)
+
+    result = suggest_category_ai(
+        CategorySuggestionRequest(sanitized_text="Found a wallet near the library."),
+        settings=_settings(
+            provider="ollama",
+            url="http://localhost:11434",
+            text_provider="deepseek",
+            text_model="deepseek-v4-flash",
+            text_url="https://api.deepseek.com",
+        ),
+    )
+
+    assert result["ok"] is True
+    assert result["category"] == "wallet"
+    assert captured["url"] == "https://api.deepseek.com/chat/completions"
+    assert captured["headers"] == {"Authorization": "Bearer sk-test-key"}
+    assert captured["json"]["model"] == "deepseek-v4-flash"
 
 
 def test_deepseek_timeout_falls_back_through_gateway(monkeypatch):

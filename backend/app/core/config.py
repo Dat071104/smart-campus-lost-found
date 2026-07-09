@@ -67,10 +67,23 @@ class Settings(BaseSettings):
     local_ai_model_path: str | None = Field(default=None, alias="LOCAL_AI_MODEL_PATH")
     local_ai_url: str = Field(default="http://localhost:11434", alias="LOCAL_AI_URL")
 
+    # Optional per-surface overrides. If unset, the existing LOCAL_AI_* values
+    # remain the source of truth to preserve backward compatibility.
+    ai_text_provider: str | None = Field(default=None, alias="AI_TEXT_PROVIDER")
+    ai_text_model: str | None = Field(default=None, alias="AI_TEXT_MODEL")
+    ai_text_model_path: str | None = Field(default=None, alias="AI_TEXT_MODEL_PATH")
+    ai_text_url: str | None = Field(default=None, alias="AI_TEXT_URL")
+    ai_vision_provider: str | None = Field(default=None, alias="AI_VISION_PROVIDER")
+    ai_vision_model: str | None = Field(default=None, alias="AI_VISION_MODEL")
+    ai_vision_model_path: str | None = Field(default=None, alias="AI_VISION_MODEL_PATH")
+    ai_vision_url: str | None = Field(default=None, alias="AI_VISION_URL")
+
     # Phase M3.2 - DeepSeek provider (key is env/secret only; never given a default value)
     deepseek_api_key: str | None = Field(default=None, alias="DEEPSEEK_API_KEY")
+    gemini_api_key: str | None = Field(default=None, alias="GEMINI_API_KEY")
     ai_egress_allowed_hosts: str = Field(
-        default="api.deepseek.com", alias="AI_EGRESS_ALLOWED_HOSTS"
+        default="api.deepseek.com,generativelanguage.googleapis.com",
+        alias="AI_EGRESS_ALLOWED_HOSTS",
     )
 
     # Phase M3.3 - AI cost governance (default-OFF like RATE_LIMIT_ENABLED)
