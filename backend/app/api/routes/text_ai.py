@@ -13,7 +13,11 @@ from app.db.session import get_db
 from app.models.user import User
 from app.schemas.text_ai import TextSuggestionRequest, TextSuggestionResponse
 from app.services.cost_governance import check_governance
-from app.services.local_ai_category_gateway import CategorySuggestionRequest, suggest_category_ai
+from app.services.local_ai_category_gateway import (
+    CategorySuggestionRequest,
+    suggest_category_ai,
+    suggest_text_autofill,
+)
 from app.services.sanitizer import contains_raw_pii, sanitize_text
 
 
@@ -73,7 +77,8 @@ async def suggest_from_text(
         )
 
     try:
-        result = suggest_category_ai(
+        # Stage B: try expanded text autofill first (extracts all fields)
+        autofill_result = suggest_text_autofill(
             CategorySuggestionRequest(
                 sanitized_text=sanitized_description,
                 locale=_get_request_locale(current_user),
@@ -93,19 +98,25 @@ async def suggest_from_text(
         )
 
     latency_ms = _elapsed_ms(started)
-    category = result["category"] or ""
+    category = autofill_result["category"] or ""
 
-    if result["ok"]:
+    if autofill_result["ok"]:
         return TextSuggestionResponse(
             ok=True,
             category=category,
-            description=sanitized_description,
+            description=autofill_result["description"] or sanitized_description,
             source="ai",
             reason="ok_description_is_sanitized_input",
             latency_ms=latency_ms,
+            location_text=autofill_result["location_text"] or None,
+            event_time_start=autofill_result["event_time_start"] or None,
+            event_time_end=autofill_result["event_time_end"] or None,
+            assistant_hint=autofill_result["assistant_hint"] or None,
+            missing_fields=autofill_result["missing_fields"] or None,
         )
 
-    if result["source"] == "fallback" and result["reason"] == "fallback_pii_detected":
+    # Fallback: use old category-only path when autofill fails
+    if autofill_result["source"] == "fallback" and autofill_result["reason"] == "fallback_pii_detected":
         return TextSuggestionResponse(
             ok=False,
             category="",
@@ -120,7 +131,7 @@ async def suggest_from_text(
         category="",
         description=sanitized_description,
         source="fallback",
-        reason=result["reason"],
+        reason=autofill_result["reason"],
         latency_ms=latency_ms,
     )
 

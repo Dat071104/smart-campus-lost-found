@@ -162,14 +162,12 @@ def test_use_local_ai_false_returns_disabled_and_skips_client_call():
         settings=_settings(use_local_ai=False),
     )
 
-    assert result == {
-        "ok": False,
-        "category": "",
-        "description": "",
-        "source": "disabled",
-        "reason": "disabled",
-        "latency_ms": None,
-    }
+    assert result["ok"] is False
+    assert result["category"] == ""
+    assert result["description"] == ""
+    assert result["source"] == "disabled"
+    assert result["reason"] == "disabled"
+    assert result["latency_ms"] is None
     assert client.calls == 0
 
 
@@ -250,7 +248,8 @@ def test_junk_non_json_fails_closed_without_crash():
     assert result["reason"] == "fallback_malformed_output"
 
 
-def test_extra_keys_fail_closed():
+def test_extra_keys_are_silently_ignored():
+    """Extra keys (e.g. confidence) are silently ignored, not rejected."""
     result = suggest_vision_autofill(
         VisionSuggestionRequest(image_bytes=b"image-bytes"),
         client=FakeVisionClient(
@@ -259,10 +258,10 @@ def test_extra_keys_fail_closed():
         settings=_settings(),
     )
 
-    assert result["ok"] is False
-    assert result["category"] == ""
-    assert result["description"] == ""
-    assert result["reason"] == "fallback_malformed_output"
+    assert result["ok"] is True
+    assert result["category"] == "wallet"
+    assert result["description"] == "Black wallet"
+    assert result["reason"] == "ok"
 
 
 def test_timeout_error_falls_back_with_latency():
@@ -306,61 +305,70 @@ def test_generic_exception_falls_back_with_latency():
     assert isinstance(result["latency_ms"], int)
 
 
+def _expanded_vision_result(*, ok: bool, category: str = "", description: str = "",
+                             source: str = "ai", reason: str = "ok", latency_ms: int = 0) -> dict[str, object]:
+    return {
+        "ok": ok,
+        "category": category,
+        "description": description,
+        "source": source,
+        "reason": reason,
+        "latency_ms": latency_ms,
+        "location_text": "",
+        "event_time_start": "",
+        "event_time_end": "",
+        "assistant_hint": "",
+        "missing_fields": [],
+    }
+
+
+def _expanded_draft(*, category: str = "", description: str = "",
+                    location_text: str = "", event_time_start: str = "",
+                    event_time_end: str = "", assistant_hint: str = "",
+                    missing_fields: list[str] | None = None) -> dict[str, object]:
+    return {
+        "category": category,
+        "description": description,
+        "location_text": location_text,
+        "event_time_start": event_time_start,
+        "event_time_end": event_time_end,
+        "assistant_hint": assistant_hint,
+        "missing_fields": missing_fields or [],
+    }
+
+
 def test_merge_prefers_vision_when_available():
     draft = merge_ocr_and_vision_suggestions(
         _ocr_result(ok=True, text="OCR fallback text"),
-        {
-            "ok": True,
-            "category": "wallet",
-            "description": "Black wallet with zipper",
-            "source": "ai",
-            "reason": "ok",
-            "latency_ms": 9,
-        },
+        _expanded_vision_result(ok=True, category="wallet", description="Black wallet with zipper"),
     )
 
-    assert draft == {
-        "category": "wallet",
-        "description": "Black wallet with zipper",
-    }
+    assert draft["category"] == "wallet"
+    assert draft["description"] == "Black wallet with zipper"
+    assert draft["location_text"] == ""
+    assert draft["missing_fields"] == []
 
 
 def test_merge_falls_back_to_ocr_when_vision_fails():
     draft = merge_ocr_and_vision_suggestions(
         _ocr_result(ok=True, text="Found item near library"),
-        {
-            "ok": False,
-            "category": "",
-            "description": "",
-            "source": "fallback",
-            "reason": "fallback_timeout",
-            "latency_ms": 12,
-        },
+        _expanded_vision_result(ok=False, source="fallback", reason="fallback_timeout"),
     )
 
-    assert draft == {
-        "category": "",
-        "description": "Found item near library",
-    }
+    assert draft["category"] == ""
+    assert draft["description"] == "Found item near library"
+    assert draft["location_text"] == ""
+    assert draft["missing_fields"] == []
 
 
 def test_merge_returns_empty_when_both_sources_fail():
     draft = merge_ocr_and_vision_suggestions(
         _ocr_result(ok=False, text="", source="fallback", reason="ocr_error"),
-        {
-            "ok": False,
-            "category": "",
-            "description": "",
-            "source": "fallback",
-            "reason": "fallback_ai_error",
-            "latency_ms": 7,
-        },
+        _expanded_vision_result(ok=False, source="fallback", reason="fallback_ai_error"),
     )
 
-    assert draft == {
-        "category": "",
-        "description": "",
-    }
+    assert draft["category"] == ""
+    assert draft["description"] == ""
     assert "0938123432" not in str(draft)
 
 
@@ -751,8 +759,11 @@ def test_deepseek_ocr_path_extra_keys_falls_back(monkeypatch):
         settings=_deepseek_settings(),
     )
 
-    assert result["ok"] is False
-    assert result["reason"] == "fallback_malformed_output"
+    # Extra keys are silently ignored; valid category/description still works
+    assert result["ok"] is True
+    assert result["category"] == "wallet"
+    assert result["description"] == "Black wallet"
+    assert result["reason"] == "ok"
 
 
 def test_deepseek_ocr_path_raw_pii_in_output_rejected(monkeypatch):

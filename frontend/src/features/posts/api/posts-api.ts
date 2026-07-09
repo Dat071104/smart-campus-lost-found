@@ -446,6 +446,12 @@ export interface TextSuggestionResponse {
   source: "ai" | "fallback" | "disabled";
   reason: string;
   latency_ms: number | null;
+  /** Stage B — expanded autofill fields (all optional, nullable) */
+  location_text?: string | null;
+  event_time_start?: string | null;
+  event_time_end?: string | null;
+  assistant_hint?: string | null;
+  missing_fields?: string[] | null;
 }
 
 export function suggestFromText(description: string, authToken: string) {
@@ -467,6 +473,12 @@ export interface VisionSuggestionResponse {
   source: "ai" | "fallback" | "disabled";
   reason: string;
   latency_ms: number | null;
+  /** Stage B — expanded autofill fields (all optional, nullable) */
+  location_text?: string | null;
+  event_time_start?: string | null;
+  event_time_end?: string | null;
+  assistant_hint?: string | null;
+  missing_fields?: string[] | null;
 }
 
 export function suggestFromImage(file: File, authToken: string) {

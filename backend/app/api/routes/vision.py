@@ -96,6 +96,11 @@ async def suggest_from_image(
             source="ai",
             reason="ok",
             latency_ms=latency_ms,
+            location_text=draft["location_text"] or None,
+            event_time_start=draft["event_time_start"] or None,
+            event_time_end=draft["event_time_end"] or None,
+            assistant_hint=draft["assistant_hint"] or None,
+            missing_fields=draft["missing_fields"] or None,
         )
 
     if ocr_result["ok"] and draft["description"]:
@@ -106,6 +111,11 @@ async def suggest_from_image(
             source="fallback",
             reason="ocr_only",
             latency_ms=latency_ms,
+            location_text=draft["location_text"] or None,
+            event_time_start=draft["event_time_start"] or None,
+            event_time_end=draft["event_time_end"] or None,
+            assistant_hint=draft["assistant_hint"] or None,
+            missing_fields=draft["missing_fields"] or None,
         )
 
     return VisionSuggestionResponse(

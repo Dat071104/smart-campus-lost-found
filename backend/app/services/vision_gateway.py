@@ -28,6 +28,12 @@ class VisionSuggestionResult(TypedDict):
     source: VisionSource
     reason: str
     latency_ms: int | None
+    # Stage B — expanded autofill fields (all optional, empty defaults)
+    location_text: str
+    event_time_start: str
+    event_time_end: str
+    assistant_hint: str
+    missing_fields: list[str]
 
 
 @dataclass(frozen=True)
@@ -278,7 +284,7 @@ def suggest_vision_autofill(
             latency_ms=latency_ms,
         )
 
-    contract_ok, category, description = _extract_fields(parsed["payload"])
+    contract_ok, category, description, location_text, event_time_start, event_time_end, assistant_hint, missing_fields = _extract_fields(parsed["payload"])
     if not contract_ok:
         _log_result(mode=mode, source="fallback", reason="fallback_malformed_output", latency_ms=latency_ms)
         return _result(
@@ -314,19 +320,152 @@ def suggest_vision_autofill(
         source="ai",
         reason="ok",
         latency_ms=latency_ms,
+        location_text=location_text,
+        event_time_start=event_time_start,
+        event_time_end=event_time_end,
+        assistant_hint=assistant_hint,
+        missing_fields=missing_fields,
     )
 
 
-def _extract_fields(payload: dict[str, object]) -> tuple[bool, str, str]:
-    if set(payload.keys()) != {"category", "description"}:
-        return False, "", ""
+ALLOWED_VISION_KEYS: frozenset[str] = frozenset({
+    "category",
+    "description",
+    "location_text",
+    "event_time_start",
+    "event_time_end",
+    "assistant_hint",
+    "missing_fields",
+})
 
+BLOCKED_VISION_KEYS: frozenset[str] = frozenset({
+    "private_identifying_info",
+    "private_info",
+    "proof",
+    "identity",
+    "phone",
+    "email",
+    "mssv",
+    "student_id",
+})
+
+
+def _extract_fields(
+    payload: dict[str, object],
+) -> tuple[bool, str, str, str, str, str, str, list[str]]:
+    """Extract fields from the vision AI JSON payload.
+
+    Returns: (ok, category, description, location_text, event_time_start,
+              event_time_end, assistant_hint, missing_fields)
+    """
+    # Reject payloads containing blocked keys
+    for key in payload:
+        key_lower = key.lower().replace("-", "_")
+        if key_lower in BLOCKED_VISION_KEYS:
+            return False, "", "", "", "", "", "", []
+
+    # Check that at least category or description is present (minimum contract)
+    payload_set = set(payload.keys())
+    if not payload_set & {"category", "description"}:
+        return False, "", "", "", "", "", "", []
+
+    # Silently ignore unknown keys, only extract known ones
     raw_category = payload.get("category")
     raw_description = payload.get("description")
+    raw_location = payload.get("location_text")
+    raw_time_start = payload.get("event_time_start")
+    raw_time_end = payload.get("event_time_end")
+    raw_hint = payload.get("assistant_hint")
+    raw_missing = payload.get("missing_fields")
 
     category = _validate_category(raw_category)
     description = _sanitize_description(raw_description)
-    return True, category, description
+    location_text = _validate_vision_string(raw_location)
+    event_time_start = _validate_vision_string(raw_time_start)
+    event_time_end = _validate_vision_string(raw_time_end)
+
+    # assistant_hint from AI or compute from missing fields
+    assistant_hint = _validate_vision_string(raw_hint)
+    ai_missing = _validate_vision_missing(raw_missing)
+
+    # Compute missing_fields from actual empty values
+    computed_missing = _compute_vision_missing(
+        category=category,
+        description=description,
+        location_text=location_text,
+        event_time_start=event_time_start,
+        event_time_end=event_time_end,
+        ai_missing=ai_missing,
+    )
+
+    # Compute hint if AI didn't provide one
+    if not assistant_hint and computed_missing:
+        assistant_hint = _compute_vision_hint(computed_missing)
+
+    return True, category, description, location_text, event_time_start, event_time_end, assistant_hint, computed_missing
+
+
+def _validate_vision_string(raw: object) -> str:
+    """Return a cleaned string or empty string (no PII)."""
+    if not isinstance(raw, str):
+        return ""
+    stripped = raw.strip()
+    if contains_raw_pii(stripped):
+        return ""
+    return stripped
+
+
+def _validate_vision_missing(raw: object) -> list[str]:
+    """Validate missing_fields is a list of known field names."""
+    if not isinstance(raw, list):
+        return []
+    valid: list[str] = []
+    for item in raw:
+        if isinstance(item, str) and item.strip() and item.strip() in ALLOWED_VISION_KEYS:
+            valid.append(item.strip())
+    return valid
+
+
+def _compute_vision_missing(
+    *,
+    category: str,
+    description: str,
+    location_text: str,
+    event_time_start: str,
+    event_time_end: str,
+    ai_missing: list[str],
+) -> list[str]:
+    """Compute missing_fields from actual empty values plus AI input."""
+    result: list[str] = []
+    if not category:
+        result.append("category")
+    if not description:
+        result.append("description")
+    if not location_text:
+        result.append("location_text")
+    if not event_time_start:
+        result.append("event_time_start")
+    if not event_time_end:
+        result.append("event_time_end")
+    for field in ai_missing:
+        if field not in result:
+            result.append(field)
+    return result
+
+
+def _compute_vision_hint(missing_fields: list[str]) -> str:
+    """Generate assistant hint based on what's missing."""
+    hints: list[str] = []
+    if "location_text" in missing_fields:
+        hints.append("Bạn có thể thêm địa điểm để dễ tìm kiếm hơn.")
+    if "event_time_start" in missing_fields or "event_time_end" in missing_fields:
+        hints.append("Bạn có thể thêm thời gian để dễ tìm kiếm hơn.")
+    if "category" in missing_fields or "description" in missing_fields:
+        if not hints:
+            hints.append("Bạn có thể mô tả chi tiết hơn về vật phẩm.")
+    if not hints:
+        hints.append("Hãy thêm ảnh để tăng khả năng tìm thấy.")
+    return " ".join(hints)
 
 
 def _resolve_vision_provider(settings: VisionSettings) -> str:
@@ -386,11 +525,22 @@ def _build_prompt(*, locale: str, category_candidates: tuple[str, ...]) -> str:
     """Prompt for local Ollama/Gemma pixel-image vision (existing path)."""
     return (
         "You are filling a campus lost-and-found draft from one already-redacted image.\n"
-        "Output exactly one JSON object with exactly two keys: \"category\" and \"description\".\n"
-        f"Allowed categories: {', '.join(category_candidates)}\n"
+        "Output exactly one JSON object with only these allowed keys:\n"
+        '  "category", "description", "location_text", "event_time_start",\n'
+        '  "event_time_end", "assistant_hint", "missing_fields"\n'
+        "\n"
+        "Rules:\n"
+        '- "category" must be one of: ' + ", ".join(category_candidates) + "\n"
+        '- "description" is a short factual summary of the item (no personal details).\n'
+        '- "location_text" is where the item was lost/found (only if clearly visible; otherwise empty string).\n'
+        '- "event_time_start" is when the event happened in ISO-8601 format (only if clearly visible; otherwise empty string).\n'
+        '- "event_time_end" is optional end time (only if clearly visible; otherwise empty string).\n'
+        '- "assistant_hint" is a short Vietnamese suggestion to the user (e.g., "Bạn có thể thêm thông tin thời gian").\n'
+        '- "missing_fields" is a JSON array of field names the user should provide (e.g., ["location_text"]).\n'
+        "\n"
+        "Do not guess. If a field is uncertain, output empty string or empty array.\n"
+        "Never include identity details (phone, MSSV, email, student_id).\n"
         f"Locale: {locale}\n"
-        "Do not include prose, markdown, wrapper text, or additional keys.\n"
-        "Description must stay short, factual, and must not invent identity details.\n"
     )
 
 
@@ -410,11 +560,22 @@ def _build_deepseek_prompt(
         "You are filling a campus lost-and-found draft.\n"
         "The following text was extracted from a photo by local OCR and has been "
         "automatically sanitized to remove personal identifiers.\n"
-        "Output exactly one JSON object with exactly two keys: \"category\" and \"description\".\n"
-        f"Allowed categories: {', '.join(category_candidates)}\n"
+        "Output exactly one JSON object with only these allowed keys:\n"
+        '  "category", "description", "location_text", "event_time_start",\n'
+        '  "event_time_end", "assistant_hint", "missing_fields"\n'
+        "\n"
+        "Rules:\n"
+        '- "category" must be one of: ' + ", ".join(category_candidates) + "\n"
+        '- "description" is a short factual summary of the item (no personal details).\n'
+        '- "location_text" is where the item was lost/found (only if clearly stated; otherwise empty string).\n'
+        '- "event_time_start" is when the event happened in ISO-8601 format (only if clearly stated; otherwise empty string).\n'
+        '- "event_time_end" is optional end time (only if clearly stated; otherwise empty string).\n'
+        '- "assistant_hint" is a short Vietnamese suggestion to the user.\n'
+        '- "missing_fields" is a JSON array of field names the user should provide.\n'
+        "\n"
+        "Do not guess. If a field is uncertain, output empty string or empty array.\n"
+        "Never include identity details (phone, MSSV, email, student_id).\n"
         f"Locale: {locale}\n"
-        "Do not include prose, markdown, wrapper text, or additional keys.\n"
-        "Description must stay short, factual, and must not invent identity details.\n"
         f"OCR text:\n{ocr_text}\n"
     )
 
@@ -459,6 +620,11 @@ def _result(
     source: VisionSource,
     reason: str,
     latency_ms: int | None,
+    location_text: str = "",
+    event_time_start: str = "",
+    event_time_end: str = "",
+    assistant_hint: str = "",
+    missing_fields: list[str] | None = None,
 ) -> VisionSuggestionResult:
     return {
         "ok": ok,
@@ -467,4 +633,9 @@ def _result(
         "source": source,
         "reason": reason,
         "latency_ms": latency_ms,
+        "location_text": location_text,
+        "event_time_start": event_time_start,
+        "event_time_end": event_time_end,
+        "assistant_hint": assistant_hint,
+        "missing_fields": missing_fields or [],
     }

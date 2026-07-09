@@ -81,14 +81,13 @@ def test_vision_suggest_disabled_returns_empty_and_skips_ocr_and_model(client, a
     )
 
     assert response.status_code == 200
-    assert response.json() == {
-        "ok": False,
-        "category": "",
-        "description": "",
-        "source": "disabled",
-        "reason": "disabled",
-        "latency_ms": None,
-    }
+    body = response.json()
+    assert body["ok"] is False
+    assert body["category"] == ""
+    assert body["description"] == ""
+    assert body["source"] == "disabled"
+    assert body["reason"] == "disabled"
+    assert body["latency_ms"] is None
 
 
 def test_vision_suggest_returns_merged_sanitized_suggestion(client, auth_headers, monkeypatch):

@@ -12,3 +12,9 @@ class VisionSuggestionResponse(BaseModel):
     source: Literal["ai", "fallback", "disabled"]
     reason: str
     latency_ms: int | None = None
+    # Stage B — expanded autofill fields (all optional, nullable)
+    location_text: str | None = None
+    event_time_start: str | None = None
+    event_time_end: str | None = None
+    assistant_hint: str | None = None
+    missing_fields: list[str] | None = None
