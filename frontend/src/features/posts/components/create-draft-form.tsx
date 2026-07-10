@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { useSearchParams } from "react-router-dom";
 import { z } from "zod";
 
 import { useAuth } from "../../auth/auth-context";
@@ -30,6 +31,16 @@ import {
   type ApplySuggestionResult,
   type SuggestionApplyInput,
 } from "../utils/apply-suggestion";
+import {
+  clearDraftResume,
+  hasPrivacyOmissions,
+  loadDraftResume,
+  markDraftReminderDismissed,
+  saveDraftResume,
+  type DraftResumePrivacyNotes,
+  type DraftResumeRecord,
+  type SafeDraftFields,
+} from "../utils/draft-local-resume";
 
 const postTypes: PostType[] = ["lost", "found"];
 
@@ -79,7 +90,8 @@ type AssistantIntent = "match" | "lost" | "found" | null;
 
 export function CreateDraftForm() {
   const { t } = useTranslation();
-  const { token } = useAuth();
+  const { token, currentUser } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [step, setStep] = useState(1);
   const [serverError, setServerError] = useState<string | null>(null);
   const [submittedDraft, setSubmittedDraft] = useState(false);
@@ -97,6 +109,11 @@ export function CreateDraftForm() {
   // Fail closed: same gating pattern as text AI, keyed off vision_suggest.
   const [visionAvailable, setVisionAvailable] = useState(false);
   const [showMatchReassurance, setShowMatchReassurance] = useState(false);
+  // Stage H2: opt-in restore of browser-local safe fields only.
+  const [pendingResume, setPendingResume] = useState<DraftResumeRecord | null>(null);
+  const [privacyOmitNotes, setPrivacyOmitNotes] = useState<DraftResumePrivacyNotes | null>(null);
+  const resumeAppliedRef = useRef(false);
+  const skipNextSaveRef = useRef(false);
 
   // Stage C/D — guided assistant shell (product entry), layered on the manual wizard.
   const [assistantOpen, setAssistantOpen] = useState(false);
@@ -136,6 +153,89 @@ export function CreateDraftForm() {
 
   const formValues = watch();
   const shellAvailable = aiAvailable || visionAvailable;
+
+  const applySafeResumeFields = (fields: SafeDraftFields) => {
+    skipNextSaveRef.current = true;
+    const opts = { shouldValidate: true, shouldDirty: true } as const;
+    setValue("post_type", fields.post_type, opts);
+    setValue("category", fields.category, opts);
+    // Final H2: free-text is never stored or restored (privacy fail-closed).
+    setValue("description", "", opts);
+    setValue("location_text", "", opts);
+    setValue("event_time_start", fields.event_time_start ?? "", opts);
+    setValue("event_time_end", fields.event_time_end ?? "", opts);
+    // Never restore private_identifying_info or any image/AI state.
+    setValue("private_identifying_info", "", opts);
+    // Type/category are on step 1; land on step 1 so the user re-enters free text.
+    setStep(1);
+  };
+
+  // Stage H2/H3: load local resume offer (opt-in unless user already chose Resume).
+  useEffect(() => {
+    if (!currentUser?.id || resumeAppliedRef.current || publishedPost || previewData) {
+      return;
+    }
+    const loaded = loadDraftResume(currentUser.id);
+    if (!loaded) {
+      setPendingResume(null);
+      setPrivacyOmitNotes(null);
+      return;
+    }
+    if (loaded.privacy_notes && hasPrivacyOmissions(loaded.privacy_notes)) {
+      setPrivacyOmitNotes(loaded.privacy_notes);
+    }
+    const fromReminder = searchParams.get("resume") === "1";
+    if (fromReminder) {
+      applySafeResumeFields(loaded.fields);
+      markDraftReminderDismissed(currentUser.id, loaded.revision);
+      resumeAppliedRef.current = true;
+      setPendingResume(null);
+      const next = new URLSearchParams(searchParams);
+      next.delete("resume");
+      setSearchParams(next, { replace: true });
+      return;
+    }
+    setPendingResume(loaded);
+  }, [currentUser?.id, publishedPost, previewData, searchParams, setSearchParams]);
+
+  // Stage H2: debounced persist of non-free-text fields only (type/category/times).
+  useEffect(() => {
+    if (!currentUser?.id || publishedPost || previewData || submittedDraft) {
+      return;
+    }
+    if (skipNextSaveRef.current) {
+      skipNextSaveRef.current = false;
+      return;
+    }
+    if (!formValues.post_type || !formValues.category) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      const result = saveDraftResume(currentUser.id, {
+        post_type: formValues.post_type,
+        category: formValues.category,
+        // Passed only to document intentional discard; helper never stores free text.
+        description: formValues.description ?? null,
+        location_text: formValues.location_text ?? null,
+        event_time_start: formValues.event_time_start ?? null,
+        event_time_end: formValues.event_time_end ?? null,
+      });
+      // Free text is never stored under final H2 design.
+      setPrivacyOmitNotes(result.privacy_notes);
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [
+    currentUser?.id,
+    formValues.post_type,
+    formValues.category,
+    formValues.description,
+    formValues.location_text,
+    formValues.event_time_start,
+    formValues.event_time_end,
+    publishedPost,
+    previewData,
+    submittedDraft,
+  ]);
 
   useEffect(() => {
     if (!token) {
@@ -432,12 +532,33 @@ export function CreateDraftForm() {
     );
   }
 
+  const handleRestoreLocalDraft = () => {
+    if (!pendingResume || !currentUser?.id) return;
+    applySafeResumeFields(pendingResume.fields);
+    markDraftReminderDismissed(currentUser.id, pendingResume.revision);
+    resumeAppliedRef.current = true;
+    setPendingResume(null);
+  };
+
+  const handleDiscardLocalDraft = () => {
+    if (currentUser?.id) {
+      clearDraftResume(currentUser.id);
+      if (pendingResume) {
+        markDraftReminderDismissed(currentUser.id, pendingResume.revision);
+      }
+    }
+    setPendingResume(null);
+  };
+
   const handlePublish = async () => {
-    if (!isConfirmed || !previewData || !previewToken) return;
+    if (!isConfirmed || !previewData || !previewToken || !token) return;
     setIsPublishing(true);
     setServerError(null);
     try {
       await confirmPublish(previewData.id, previewToken, token);
+      if (currentUser?.id) {
+        clearDraftResume(currentUser.id);
+      }
       setPublishedPost(true);
       setShowMatchReassurance(true);
     } catch (error) {
@@ -598,6 +719,53 @@ export function CreateDraftForm() {
 
   return (
     <div className="space-y-4">
+      {pendingResume && (
+        <section
+          className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-left"
+          data-testid="draft-local-resume-banner"
+          role="region"
+          aria-label={t("draftResume.banner.title")}
+        >
+          <h2 className="text-sm font-semibold text-amber-900">{t("draftResume.banner.title")}</h2>
+          <p className="mt-1 text-xs text-amber-900/80">{t("draftResume.banner.message")}</p>
+          <p className="mt-1 text-xs text-amber-900/60">{t("draftResume.banner.localOnly")}</p>
+          {(hasPrivacyOmissions(pendingResume.privacy_notes) ||
+            hasPrivacyOmissions(privacyOmitNotes)) && (
+            <p
+              className="mt-1 text-xs text-amber-900/70"
+              data-testid="draft-local-privacy-omit-note"
+            >
+              {t("draftResume.banner.privacyOmitNote")}
+            </p>
+          )}
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={handleRestoreLocalDraft}
+              className="rounded-full bg-accent px-4 py-1.5 text-xs font-semibold text-white"
+              data-testid="draft-local-restore"
+            >
+              {t("draftResume.banner.restore")}
+            </button>
+            <button
+              type="button"
+              onClick={handleDiscardLocalDraft}
+              className="rounded-full border border-line bg-white px-4 py-1.5 text-xs font-semibold text-ink"
+              data-testid="draft-local-discard"
+            >
+              {t("draftResume.banner.discard")}
+            </button>
+          </div>
+        </section>
+      )}
+      {!pendingResume && hasPrivacyOmissions(privacyOmitNotes) && (
+        <p
+          className="rounded-xl border border-line bg-panel px-3 py-2 text-xs text-ink/60"
+          data-testid="draft-local-privacy-omit-note"
+        >
+          {t("draftResume.banner.privacyOmitNote")}
+        </p>
+      )}
       {shellAvailable && (
         <section
           className="rounded-2xl border border-accent/30 bg-accentSoft/40 p-4"

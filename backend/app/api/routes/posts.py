@@ -308,14 +308,16 @@ def publish_draft(
         emb_text = get_post_embedding_text(post)
         post.embedding = provider.generate_embedding(emb_text)
     except Exception as e:
-        import logging
-        logging.getLogger(__name__).error(f"Failed to generate embedding for post {post.id}: {e}")
+        logger.error(f"Failed to generate embedding for post {post.id}: {e}")
 
     db.add(post)
     db.commit()
     db.refresh(post)
 
-    return PublishResponse(
+    # Build the publish response from the committed active post first.
+    # Stage H1 candidate generation is best-effort only and must never alter
+    # this successful publish contract or roll back the active post.
+    publish_response = PublishResponse(
         id=post.id,
         owner_user_id=post.owner_user_id,
         post_type=post.post_type,
@@ -329,6 +331,31 @@ def publish_draft(
         created_at=post.created_at,
         updated_at=post.updated_at,
     )
+
+    # Stage H1: one automatic candidate scan after successful publish.
+    # Reuses MatchingService only; does not create Match / Conversation /
+    # Notification / resolution. Failures are logged and ignored.
+    try:
+        generated_count = MatchingService.run_candidate_generation(db, post)
+        logger.info(
+            "post_publish_candidate_scan_complete post_id=%s generated_count=%s",
+            post.id,
+            generated_count,
+        )
+    except Exception:
+        logger.exception(
+            "post_publish_candidate_scan_failed post_id=%s",
+            post.id,
+        )
+        try:
+            db.rollback()
+        except Exception:
+            logger.exception(
+                "post_publish_candidate_scan_rollback_failed post_id=%s",
+                post.id,
+            )
+
+    return publish_response
 
 
 @router.get("", response_model=PostPublicPaginationResponse)

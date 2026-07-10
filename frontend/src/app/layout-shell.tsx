@@ -2,6 +2,7 @@ import { Outlet } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 
 import { BottomNav } from "../components/bottom-nav";
+import { DraftResumeReminder } from "../components/draft-resume-reminder";
 import { LanguageSwitcher } from "../components/language-switcher";
 import { MatchFoundWatcher } from "../components/match-found-watcher";
 
@@ -29,6 +30,7 @@ export function LayoutShell() {
 
       <BottomNav />
       <MatchFoundWatcher />
+      <DraftResumeReminder />
     </div>
   );
 }

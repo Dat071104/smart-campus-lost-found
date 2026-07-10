@@ -96,10 +96,11 @@ test.describe("Match-found and publish-reassurance popups", () => {
     await page.getByRole("button", { name: "Confirm and Publish", exact: true }).click();
 
     await expect(page.getByRole("heading", { name: "Post Published!" })).toBeVisible();
-    await expect(page.getByText("We'll keep watching for you")).toBeVisible();
-    await expect(page.getByText(/We will try and notify you when this item is matched/)).toBeVisible();
+    await expect(page.getByText("Candidate scan after publish")).toBeVisible();
+    await expect(page.getByText(/one-time automatic scan/i)).toBeVisible();
+    await expect(page.getByText(/not continuous watching/i)).toBeVisible();
 
     await page.getByRole("button", { name: "Got it", exact: true }).click();
-    await expect(page.getByText("We'll keep watching for you")).toHaveCount(0);
+    await expect(page.getByText("Candidate scan after publish")).toHaveCount(0);
   });
 });

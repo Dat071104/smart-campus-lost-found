@@ -226,8 +226,8 @@
       "title": "Post Published!",
       "message": "Your post has been successfully published and is now active on the system.",
       "matchReassurance": {
-        "title": "We'll keep watching for you",
-        "message": "We will try and notify you when this item is matched with a lost/found report — the system automatically scans for candidates and alerts you as soon as one is found. Keep an eye on Notifications.",
+        "title": "Candidate scan after publish",
+        "message": "We ran a one-time automatic scan for possible matching public posts after publish. Review any candidates under My Posts. Starting a connection is still manual. You only get a match notification if a match connection is started — this is not continuous watching or automatic alerts for every candidate.",
         "dismiss": "Got it"
       }
     },
@@ -387,6 +387,24 @@
   },
   "common": {
     "cardLabel": "Foundation"
+  },
+  "draftResume": {
+    "banner": {
+      "title": "Resume draft on this device?",
+      "message": "We found draft basics saved in this browser (type, category, and times if set). Choose Restore to apply them, or Discard to clear.",
+      "localOnly": "Saved only on this browser/device — not a server notification.",
+      "privacyOmitNote": "For privacy, free-text description and location are not saved on this browser. Private proof, images, and tokens are never stored here. You can re-enter free-text details when ready.",
+      "restore": "Restore",
+      "discard": "Discard"
+    },
+    "reminder": {
+      "title": "You have a local draft",
+      "message": "Draft basics (type, category, times) were saved on this browser/device. Free-text description and location are not saved for privacy. Resume to continue, dismiss for this session, or discard to remove it.",
+      "localOnly": "This reminder is local only. It is not a server push or scheduled notification.",
+      "resume": "Resume",
+      "dismiss": "Dismiss",
+      "discard": "Discard draft"
+    }
   },
   "matching": {
     "title": "Match Candidates",

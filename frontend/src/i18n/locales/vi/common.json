@@ -79,7 +79,6 @@
     "lost": "Đồ thất lạc",
     "found": "Đồ nhặt được"
   },
-
   "createPost": {
     "title": "Tạo bài đăng nháp",
     "description": "Bài đăng sẽ được lưu ở trạng thái nháp. Nó sẽ không xuất hiện công khai.",
@@ -226,8 +225,8 @@
       "title": "Đăng tin thành công!",
       "message": "Bài đăng của bạn đã được duyệt và hoạt động công khai trên hệ thống.",
       "matchReassurance": {
-        "title": "Chúng tôi sẽ theo dõi giúp bạn",
-        "message": "Hệ thống sẽ tự động quét và báo cho bạn ngay khi tìm thấy đồ vật có khả năng trùng khớp. Hãy để ý mục Thông báo.",
+        "title": "Đã quét ứng viên sau khi đăng",
+        "message": "Sau khi đăng tin, hệ thống đã chạy một lần quét tự động các bài công khai có thể khớp. Xem ứng viên trong mục Bài viết của tôi. Việc bắt đầu kết nối vẫn do bạn chủ động. Bạn chỉ nhận thông báo khi có kết nối match được tạo — không phải theo dõi liên tục hay cảnh báo tự động cho mọi ứng viên.",
         "dismiss": "Đã hiểu"
       }
     },
@@ -387,6 +386,24 @@
   },
   "common": {
     "cardLabel": "Nền tảng"
+  },
+  "draftResume": {
+    "banner": {
+      "title": "Tiếp tục bản nháp trên thiết bị này?",
+      "message": "Chúng tôi tìm thấy thông tin cơ bản của bản nháp đã lưu trên trình duyệt này (loại tin, danh mục, và thời gian nếu có). Chọn Khôi phục để áp dụng, hoặc Hủy để xóa.",
+      "localOnly": "Chỉ lưu trên trình duyệt/thiết bị này — không phải thông báo từ máy chủ.",
+      "privacyOmitNote": "Vì lý do riêng tư, mô tả và địa điểm dạng văn bản tự do không được lưu trên trình duyệt này. Thông tin nhạy cảm, ảnh và token cũng không bao giờ được lưu ở đây. Bạn có thể nhập lại phần văn bản khi sẵn sàng.",
+      "restore": "Khôi phục",
+      "discard": "Hủy bản nháp"
+    },
+    "reminder": {
+      "title": "Bạn có bản nháp cục bộ",
+      "message": "Thông tin cơ bản (loại tin, danh mục, thời gian) đã được lưu trên trình duyệt/thiết bị này. Mô tả và địa điểm dạng văn bản tự do không được lưu vì lý do riêng tư. Tiếp tục để làm việc tiếp, bỏ qua trong phiên này, hoặc xóa hẳn.",
+      "localOnly": "Nhắc nhở này chỉ trên thiết bị. Không phải push hay lịch nhắc từ máy chủ.",
+      "resume": "Tiếp tục",
+      "dismiss": "Bỏ qua",
+      "discard": "Xóa bản nháp"
+    }
   },
   "matching": {
     "title": "Ứng viên trùng khớp",
