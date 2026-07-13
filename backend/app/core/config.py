@@ -63,7 +63,9 @@ class Settings(BaseSettings):
     local_ai_provider: str = Field(default="ollama", alias="LOCAL_AI_PROVIDER")
     local_ai_model: str = Field(default="gemma3:4b", alias="LOCAL_AI_MODEL")
     local_ai_timeout: float = Field(default=12.0, alias="LOCAL_AI_TIMEOUT")
-    local_ai_timeout_ms: int = Field(default=12000, alias="LOCAL_AI_TIMEOUT_MS")
+    # Local inference may need a cold-model window. Hosted calls use the
+    # separate bounded AI_HOSTED_TIMEOUT_MS budget below.
+    local_ai_timeout_ms: int = Field(default=60000, alias="LOCAL_AI_TIMEOUT_MS")
     local_ai_model_path: str | None = Field(default=None, alias="LOCAL_AI_MODEL_PATH")
     local_ai_url: str = Field(default="http://localhost:11434", alias="LOCAL_AI_URL")
 
@@ -73,6 +75,7 @@ class Settings(BaseSettings):
     ai_text_model: str | None = Field(default=None, alias="AI_TEXT_MODEL")
     ai_text_model_path: str | None = Field(default=None, alias="AI_TEXT_MODEL_PATH")
     ai_text_url: str | None = Field(default=None, alias="AI_TEXT_URL")
+    ai_hosted_timeout_ms: int = Field(default=20000, alias="AI_HOSTED_TIMEOUT_MS")
     ai_vision_provider: str | None = Field(default=None, alias="AI_VISION_PROVIDER")
     ai_vision_model: str | None = Field(default=None, alias="AI_VISION_MODEL")
     ai_vision_model_path: str | None = Field(default=None, alias="AI_VISION_MODEL_PATH")
@@ -94,6 +97,19 @@ class Settings(BaseSettings):
     gemini_api_key: str | None = Field(default=None, alias="GEMINI_API_KEY")
     # Stage F-prep: Z.AI / GLM vision key (env/secret only; never defaulted)
     zai_api_key: str | None = Field(default=None, alias="ZAI_API_KEY")
+    # Optional operator-managed key pools. When one or more slots are configured,
+    # they take precedence over the legacy singular key for that provider. Keeping
+    # the singular variables preserves existing local/dev deployments.
+    deepseek_api_key_slot_1: str | None = Field(default=None, alias="DEEPSEEK_API_KEY_SLOT_1")
+    deepseek_api_key_slot_2: str | None = Field(default=None, alias="DEEPSEEK_API_KEY_SLOT_2")
+    deepseek_api_key_slot_3: str | None = Field(default=None, alias="DEEPSEEK_API_KEY_SLOT_3")
+    gemini_api_key_slot_1: str | None = Field(default=None, alias="GEMINI_API_KEY_SLOT_1")
+    gemini_api_key_slot_2: str | None = Field(default=None, alias="GEMINI_API_KEY_SLOT_2")
+    gemini_api_key_slot_3: str | None = Field(default=None, alias="GEMINI_API_KEY_SLOT_3")
+    zai_api_key_slot_1: str | None = Field(default=None, alias="ZAI_API_KEY_SLOT_1")
+    zai_api_key_slot_2: str | None = Field(default=None, alias="ZAI_API_KEY_SLOT_2")
+    zai_api_key_slot_3: str | None = Field(default=None, alias="ZAI_API_KEY_SLOT_3")
+    ai_key_cooldown_seconds: float = Field(default=65.0, alias="AI_KEY_COOLDOWN_SECONDS")
     ai_egress_allowed_hosts: str = Field(
         default="api.deepseek.com,api.z.ai,generativelanguage.googleapis.com",
         alias="AI_EGRESS_ALLOWED_HOSTS",
@@ -142,6 +158,29 @@ class Settings(BaseSettings):
             allowed = ", ".join(sorted(SUPPORTED_LOG_LEVELS))
             raise ValueError(f"LOG_LEVEL must be one of: {allowed}")
         return normalized
+
+    @field_validator(
+        "deepseek_api_key",
+        "gemini_api_key",
+        "zai_api_key",
+        "deepseek_api_key_slot_1",
+        "deepseek_api_key_slot_2",
+        "deepseek_api_key_slot_3",
+        "gemini_api_key_slot_1",
+        "gemini_api_key_slot_2",
+        "gemini_api_key_slot_3",
+        "zai_api_key_slot_1",
+        "zai_api_key_slot_2",
+        "zai_api_key_slot_3",
+        mode="before",
+    )
+    @classmethod
+    def _normalize_optional_api_key(cls, value: object) -> str | None:
+        """Trim operator-pasted key whitespace before it reaches HTTP headers."""
+        if value is None:
+            return None
+        normalized = str(value).strip()
+        return normalized or None
 
     def allowed_origins_list(self) -> list[str]:
         return [origin.strip() for origin in self.allowed_origins.split(",") if origin.strip()]

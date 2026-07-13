@@ -49,7 +49,7 @@ test.describe("Phase 13T text-AI no-photo fill", () => {
     await step1.locator("select").selectOption("wallet");
     await page.getByRole("button", { name: "Next", exact: true }).click();
 
-    const step2 = page.locator("fieldset", { has: page.getByText("Step 2: Description") });
+    const step2 = page.locator("fieldset", { has: page.getByText(/Step 2: Draft details|Step 2: Description/) });
     await step2.getByPlaceholder("Describe your item...").fill("E2E fake synthetic brown leather wallet.");
 
     const suggestButton = step2.getByRole("button", { name: /Suggest from description/ });
@@ -90,7 +90,7 @@ test.describe("Phase 13T text-AI no-photo fill", () => {
     await step1.locator("select").selectOption("key");
     await page.getByRole("button", { name: "Next", exact: true }).click();
 
-    const step2 = page.locator("fieldset", { has: page.getByText("Step 2: Description") });
+    const step2 = page.locator("fieldset", { has: page.getByText(/Step 2: Draft details|Step 2: Description/) });
     await step2.getByPlaceholder("Describe your item...").fill("E2E fake synthetic set of keys.");
 
     await expect(step2.getByRole("button", { name: /Suggest from description/ })).toBeVisible();
@@ -119,7 +119,7 @@ test.describe("Phase 13T text-AI no-photo fill", () => {
 
     await expect(step2.getByText(/rectangle\(s\) drawn/)).toContainText("1", { timeout: 10_000 });
     await step2.getByRole("button", { name: "Apply redaction", exact: true }).click();
-    await step2.getByRole("button", { name: "Use this image", exact: true }).click();
+    await step2.getByRole("button", { name: /Use redacted image|Use this image/ }).click();
 
     // Once a photo is confirmed, the text-AI suggest button (state c is
     // photo-less only) must no longer be offered.

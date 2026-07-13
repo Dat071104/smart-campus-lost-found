@@ -9,6 +9,7 @@ from typing import Literal, Protocol, TypedDict
 import httpx
 
 from app.models.enums import PostCategory, enum_values
+from app.services.ai_key_pool import run_with_provider_key_pool
 from app.services.ai_provider import get_provider_client
 from app.services.category_output_parser import parse_category_output, parse_json_object_output
 from app.services.sanitizer import contains_raw_pii, sanitize_text
@@ -62,6 +63,7 @@ class VisionAIClient(Protocol):
         model: str,
         model_path: str | None,
         url: str,
+        api_key: str | None = None,
     ) -> str:
         """Return raw model output for the vision contract."""
 
@@ -107,18 +109,22 @@ class HttpVisionClient:
         model: str,
         model_path: str | None,
         url: str,
+        api_key: str | None = None,
     ) -> str:
         provider = get_provider_client(self._provider_name)
-        return provider.generate(
-            prompt=prompt,
-            image_bytes=image_bytes,
-            image_mime_type=image_mime_type,
-            timeout_ms=timeout_ms,
-            mode=mode,
-            model=model,
-            model_path=model_path,
-            url=url,
-        )
+        kwargs: dict[str, object] = {
+            "prompt": prompt,
+            "image_bytes": image_bytes,
+            "image_mime_type": image_mime_type,
+            "timeout_ms": timeout_ms,
+            "mode": mode,
+            "model": model,
+            "model_path": model_path,
+            "url": url,
+        }
+        if api_key is not None:
+            kwargs["api_key"] = api_key
+        return provider.generate(**kwargs)
 
 
 class DeepSeekVisionClient:
@@ -149,6 +155,7 @@ class DeepSeekVisionClient:
         model: str,
         model_path: str | None,
         url: str,
+        api_key: str | None = None,
     ) -> str:
         """Text-only call: image_bytes argument is accepted to satisfy the
         Protocol but is NEVER forwarded to DeepSeek.  The sanitized OCR text
@@ -158,16 +165,19 @@ class DeepSeekVisionClient:
         provider = get_provider_client("deepseek")
         self._captured_prompt = prompt  # store for test introspection only
         # image_bytes=None enforces the DeepSeekProvider hard-reject on pixels
-        return provider.generate(
-            prompt=prompt,
-            image_bytes=None,
-            image_mime_type=None,
-            timeout_ms=timeout_ms,
-            mode=mode,
-            model=model,
-            model_path=model_path,
-            url=url,
-        )
+        kwargs: dict[str, object] = {
+            "prompt": prompt,
+            "image_bytes": None,
+            "image_mime_type": None,
+            "timeout_ms": timeout_ms,
+            "mode": mode,
+            "model": model,
+            "model_path": model_path,
+            "url": url,
+        }
+        if api_key is not None:
+            kwargs["api_key"] = api_key
+        return provider.generate(**kwargs)
 
 
 def _select_client(provider_name: str) -> VisionAIClient:
@@ -212,6 +222,7 @@ def suggest_vision_autofill(
                 url=_resolve_vision_url(settings),
                 model_path=_resolve_vision_model_path(settings),
             ),
+            use_key_pool=False,
         )
 
     last_failure: VisionSuggestionResult | None = None
@@ -244,6 +255,7 @@ def suggest_vision_autofill(
             client=_select_client(attempt.provider),
             settings=settings,
             attempt=attempt,
+            use_key_pool=True,
         )
         if result["ok"]:
             return result
@@ -265,6 +277,7 @@ def _run_vision_attempt(
     client: VisionAIClient,
     settings: VisionSettings,
     attempt: _VisionAttempt,
+    use_key_pool: bool,
 ) -> VisionSuggestionResult:
     mode = settings.local_ai_mode
 
@@ -283,15 +296,29 @@ def _run_vision_attempt(
     started = time.perf_counter()
 
     try:
-        raw_output = client.generate_vision_output(
-            prompt=prompt,
-            image_bytes=request.image_bytes,
-            image_mime_type=request.image_mime_type,
-            timeout_ms=_resolve_vision_timeout_ms(settings),
-            mode=mode,
-            model=attempt.model,
-            model_path=attempt.model_path,
-            url=attempt.url,
+        def _invoke(api_key: str | None) -> str:
+            kwargs: dict[str, object] = {
+                "prompt": prompt,
+                "image_bytes": request.image_bytes,
+                "image_mime_type": request.image_mime_type,
+                "timeout_ms": _resolve_vision_timeout_ms(settings, attempt.provider),
+                "mode": mode,
+                "model": attempt.model,
+                "model_path": attempt.model_path,
+                "url": attempt.url,
+            }
+            if api_key is not None:
+                kwargs["api_key"] = api_key
+            return client.generate_vision_output(**kwargs)
+
+        raw_output = (
+            run_with_provider_key_pool(
+                settings=settings,
+                provider=attempt.provider,
+                invoke=_invoke,
+            )
+            if use_key_pool
+            else _invoke(None)
         )
     except TimeoutError:
         latency_ms = _elapsed_ms(started)
@@ -609,8 +636,10 @@ def _resolve_vision_url(settings: VisionSettings) -> str:
     )
 
 
-def _resolve_vision_timeout_ms(settings: VisionSettings) -> int:
-    return int(getattr(settings, "local_ai_timeout_ms", 12000))
+def _resolve_vision_timeout_ms(settings: VisionSettings, provider: str) -> int:
+    if provider in HOSTED_PIXEL_VISION_PROVIDERS or provider == "deepseek":
+        return int(getattr(settings, "ai_hosted_timeout_ms", 20000))
+    return int(getattr(settings, "local_ai_timeout_ms", 60000))
 
 
 def _validate_category(raw_category: object) -> str:

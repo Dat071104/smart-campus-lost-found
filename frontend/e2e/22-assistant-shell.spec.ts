@@ -92,15 +92,19 @@ test.describe("Stage C assistant shell and expanded autofill", () => {
     await setSessionToken(page, user.token);
     await mockCapabilities(page);
 
+    // Ensure UI language is VI even if localStorage/browser defaulted to EN before /me sync.
+    await page.goto("/create-post");
+    await page.getByRole("button", { name: "VI" }).click();
+
     await openAssistant(page);
 
     await expect(page.getByTestId("assistant-intent-match")).toBeVisible();
     await expect(page.getByTestId("assistant-intent-lost")).toBeVisible();
     await expect(page.getByTestId("assistant-intent-found")).toBeVisible();
 
-    await expect(page.getByRole("button", { name: "Find a matching item now" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "I lost an item" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "I found an item" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Tìm đồ phù hợp" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Tôi bị mất đồ" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Tôi nhặt được đồ" })).toBeVisible();
 
     // Exactly three intent buttons in the intent group.
     await expect(page.getByTestId("ai-assistant-intents").getByRole("button")).toHaveCount(3);
@@ -159,19 +163,26 @@ test.describe("Stage C assistant shell and expanded autofill", () => {
     await page.getByTestId("ai-assistant-submit").click();
     await requestSeen;
 
-    // Apply jumps to step 2 so filled public fields are editable.
-    const step2 = page.locator("fieldset", { has: page.getByText("Step 2: Description") });
+    // Complete Smart Draft (type + category + description) auto-advances to Review only.
+    const step3 = page.locator("fieldset", { has: page.getByText("Step 3: Review & submit") });
+    await expect(step3).toBeVisible();
+    await expect(step3.getByText("Ví da nâu, có vết xước nhẹ.")).toBeVisible();
+    await expect(step3.getByText("thư viện khu A")).toBeVisible();
+    await expect(page.getByTestId("assistant-hint")).toHaveText(
+      "Thêm ảnh sẽ giúp người nhặt nhận diện nhanh hơn.",
+    );
+    await expect(page.getByTestId("ai-assistant-badge")).toBeVisible();
+
+    // Back to step 2: one primary event time applied; end time stays blank (no invented range).
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    const step2 = page.locator("fieldset", { has: page.getByText(/Step 2: Draft details|Step 2: Description/) });
     await expect(step2).toBeVisible();
     await expect(step2.getByPlaceholder("Describe your item...")).toHaveValue(
       "Ví da nâu, có vết xước nhẹ.",
     );
     await expect(step2.getByPlaceholder("e.g. Library 1st floor")).toHaveValue("thư viện khu A");
     await expect(step2.locator('input[type="datetime-local"]').nth(0)).toHaveValue("2026-07-08T17:30");
-    await expect(step2.locator('input[type="datetime-local"]').nth(1)).toHaveValue("2026-07-08T18:00");
-    await expect(page.getByTestId("assistant-hint")).toHaveText(
-      "Thêm ảnh sẽ giúp người nhặt nhận diện nhanh hơn.",
-    );
-    await expect(page.getByTestId("ai-assistant-badge")).toBeVisible();
+    await expect(step2.locator('input[type="datetime-local"]').nth(1)).toHaveValue("");
 
     // Category was applied — confirm on step 1.
     await page.getByRole("button", { name: "Back", exact: true }).click();
@@ -182,7 +193,6 @@ test.describe("Stage C assistant shell and expanded autofill", () => {
     // Private proof field remains manual-only (step 3).
     await page.getByRole("button", { name: "Next", exact: true }).click();
     await page.getByRole("button", { name: "Next", exact: true }).click();
-    const step3 = page.locator("fieldset", { has: page.getByText("Step 3: Review & submit") });
     await expect(step3.getByPlaceholder("Contact info, student ID, full name...")).toHaveValue("");
   });
 
@@ -206,15 +216,21 @@ test.describe("Stage C assistant shell and expanded autofill", () => {
     await page.getByTestId("ai-assistant-input").fill("Tôi làm rơi ví");
     await page.getByTestId("ai-assistant-submit").click();
 
-    const step2 = page.locator("fieldset", { has: page.getByText("Step 2: Description") });
-    await expect(step2.getByPlaceholder("Describe your item...")).toHaveValue(/Ví bị mất/);
-    await expect(step2.getByPlaceholder("e.g. Library 1st floor")).toHaveValue("");
-    await expect(step2.locator('input[type="datetime-local"]').nth(0)).toHaveValue("");
+    // Category + description present → Review; missing location/time still surfaced as chips.
+    const step3 = page.locator("fieldset", { has: page.getByText("Step 3: Review & submit") });
+    await expect(step3).toBeVisible();
+    await expect(step3.getByText(/Ví bị mất/)).toBeVisible();
     await expect(page.getByTestId("assistant-hint")).toHaveText(
       "Hãy bổ sung nơi mất và khoảng thời gian.",
     );
     await expect(page.getByTestId("ai-missing-location_text")).toBeVisible();
     await expect(page.getByTestId("ai-missing-event_time_start")).toBeVisible();
+
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    const step2 = page.locator("fieldset", { has: page.getByText(/Step 2: Draft details|Step 2: Description/) });
+    await expect(step2.getByPlaceholder("Describe your item...")).toHaveValue(/Ví bị mất/);
+    await expect(step2.getByPlaceholder("e.g. Library 1st floor")).toHaveValue("");
+    await expect(step2.locator('input[type="datetime-local"]').nth(0)).toHaveValue("");
   });
 
   test("invalid datetime values are not forced into datetime-local inputs", async ({
@@ -237,14 +253,20 @@ test.describe("Stage C assistant shell and expanded autofill", () => {
     await page.getByTestId("ai-assistant-input").fill("Nhặt chìa khóa ở cổng B");
     await page.getByTestId("ai-assistant-submit").click();
 
-    const step2 = page.locator("fieldset", { has: page.getByText("Step 2: Description") });
+    // Category + description → Review; invalid times never forced into inputs.
+    const step3 = page.locator("fieldset", { has: page.getByText("Step 3: Review & submit") });
+    await expect(step3).toBeVisible();
+    await expect(step3.getByText(/Chìa khóa/)).toBeVisible();
+    await expect(page.getByText("not-a-datetime")).toHaveCount(0);
+    await expect(page.getByText("2026-99-99")).toHaveCount(0);
+    await expect(page.getByTestId("ai-assistant-datetime-skip")).toBeVisible();
+
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    const step2 = page.locator("fieldset", { has: page.getByText(/Step 2: Draft details|Step 2: Description/) });
     await expect(step2.getByPlaceholder("Describe your item...")).toHaveValue(/Chìa khóa/);
     await expect(step2.getByPlaceholder("e.g. Library 1st floor")).toHaveValue("cổng B");
     await expect(step2.locator('input[type="datetime-local"]').nth(0)).toHaveValue("");
     await expect(step2.locator('input[type="datetime-local"]').nth(1)).toHaveValue("");
-    await expect(page.getByText("not-a-datetime")).toHaveCount(0);
-    await expect(page.getByText("2026-99-99")).toHaveCount(0);
-    await expect(page.getByTestId("ai-assistant-datetime-skip")).toBeVisible();
   });
 
   test("step-2 text suggest also adopts expanded Stage B fields", async ({ page, request }) => {
@@ -265,7 +287,7 @@ test.describe("Stage C assistant shell and expanded autofill", () => {
     await step1.locator("select").selectOption("key");
     await page.getByRole("button", { name: "Next", exact: true }).click();
 
-    const step2 = page.locator("fieldset", { has: page.getByText("Step 2: Description") });
+    const step2 = page.locator("fieldset", { has: page.getByText(/Step 2: Draft details|Step 2: Description/) });
     await step2.getByPlaceholder("Describe your item...").fill("E2E brown wallet near library.");
     await step2.getByRole("button", { name: /Suggest from description/ }).click();
 
@@ -302,7 +324,7 @@ test.describe("Stage C assistant shell and expanded autofill", () => {
     await step1.locator("select").selectOption("key");
     await page.getByRole("button", { name: "Next", exact: true }).click();
 
-    const step2 = page.locator("fieldset", { has: page.getByText("Step 2: Description") });
+    const step2 = page.locator("fieldset", { has: page.getByText(/Step 2: Draft details|Step 2: Description/) });
     const filePath = path.join(dirname, "support", "fixtures", "redaction-target.png");
     await step2.locator('input[type="file"]').setInputFiles(filePath);
     const canvas = step2.locator("canvas");
@@ -315,7 +337,7 @@ test.describe("Stage C assistant shell and expanded autofill", () => {
     await page.mouse.up();
     await expect(step2.getByText(/rectangle\(s\) drawn/)).toContainText("1", { timeout: 10_000 });
     await step2.getByRole("button", { name: "Apply redaction", exact: true }).click();
-    await step2.getByRole("button", { name: "Use this image", exact: true }).click();
+    await step2.getByRole("button", { name: /Use redacted image|Use this image/ }).click();
 
     await step2.getByRole("button", { name: /Suggest from photo/ }).click();
     await expect(step2.getByPlaceholder("Describe your item...")).toHaveValue(

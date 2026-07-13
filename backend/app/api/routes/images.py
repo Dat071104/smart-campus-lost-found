@@ -8,9 +8,10 @@ Endpoints:
 
 from __future__ import annotations
 
+import json
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, UploadFile, File, status
+from fastapi import APIRouter, Depends, Form, UploadFile, File, status
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
@@ -18,7 +19,7 @@ from app.api.deps.auth import get_current_user, get_current_user_optional
 from app.core.errors import ApiException
 from app.db.session import get_db
 from app.models.conversation import Conversation
-from app.models.enums import ImageScope, PostStatus
+from app.models.enums import ImageScope, PostCategory, PostStatus
 from app.models.image import PostImage
 from app.models.match import Match
 from app.models.message import Message
@@ -26,6 +27,10 @@ from app.models.notification import Notification
 from app.models.post import Post
 from app.models.user import User
 from app.schemas.image import ImageUploadResponse
+from app.services.image_redaction import (
+    burn_server_redacted_derivative,
+    parse_and_validate_rectangles,
+)
 from app.services.images import (
     generate_storage_key,
     get_upload_path,
@@ -55,7 +60,13 @@ def _image_to_response(image: PostImage) -> ImageUploadResponse:
         size_bytes=image.size_bytes,
         created_at=image.created_at,
         url=f"/api/v1/images/{image.id}",
+        server_redaction_applied=bool(getattr(image, "server_redaction_applied", False)),
+        redaction_rect_count=getattr(image, "redaction_rect_count", None),
     )
+
+
+def _post_category_value(post: Post) -> str:
+    return post.category.value if hasattr(post.category, "value") else str(post.category)
 
 
 # ---------------------------------------------------------------------------
@@ -113,6 +124,12 @@ async def upload_post_image(
             message_key="images.errors.invalid_scope",
         )
 
+    # Fail-closed privacy: student-card / ID images on the generic upload path
+    # are never public-scope. Only the dedicated server-redacted endpoint may
+    # create a public derivative with durable provenance.
+    if _post_category_value(post) == PostCategory.STUDENT_CARD.value:
+        image_scope = ImageScope.PRIVATE
+
     # Validate file (magic bytes + size)
     file_bytes, detected_mime = await read_and_validate_upload(file)
 
@@ -130,6 +147,102 @@ async def upload_post_image(
             content_type=detected_mime,
             size_bytes=len(file_bytes),
             scope=image_scope,
+            server_redaction_applied=False,
+            redaction_rect_count=None,
+        )
+        db.add(image)
+        db.commit()
+        db.refresh(image)
+        return _image_to_response(image)
+    except Exception:
+        db.rollback()
+        raise
+
+
+# ---------------------------------------------------------------------------
+# POST /posts/{post_id}/images/server-redacted
+# ---------------------------------------------------------------------------
+
+@router.post(
+    "/posts/{post_id}/images/server-redacted",
+    response_model=ImageUploadResponse,
+    status_code=status.HTTP_201_CREATED,
+    tags=["images"],
+)
+async def upload_server_redacted_student_card_image(
+    post_id: UUID,
+    file: UploadFile = File(...),
+    rectangles: str = Form(...),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> ImageUploadResponse:
+    """Create a server-generated redacted public derivative for student_card.
+
+    Requires the post category to be student_card, at least one valid normalized
+    rectangle, and owner auth. Raw source bytes are never stored as public.
+    Manual redaction only — no OCR/face detection/auto-masking claims.
+    """
+    post = db.get(Post, post_id)
+    if post is None:
+        raise ApiException(
+            status_code=404,
+            error_code="post_not_found",
+            message_key="posts.errors.not_found",
+        )
+
+    if post.owner_user_id != current_user.id:
+        raise ApiException(
+            status_code=403,
+            error_code="forbidden",
+            message_key="posts.errors.forbidden",
+        )
+
+    if _post_category_value(post) != PostCategory.STUDENT_CARD.value:
+        raise ApiException(
+            status_code=400,
+            error_code="server_redaction_category_required",
+            message_key="images.errors.server_redaction_category_required",
+        )
+
+    try:
+        raw_rects = json.loads(rectangles)
+    except json.JSONDecodeError as exc:
+        raise ApiException(
+            status_code=400,
+            error_code="redaction_rectangles_invalid",
+            message_key="images.errors.redaction_rectangles_invalid",
+        ) from exc
+
+    validated_rects = parse_and_validate_rectangles(raw_rects)
+
+    # Validate source file (magic bytes + size). Source is not stored as public.
+    source_bytes, _detected_mime = await read_and_validate_upload(file)
+
+    try:
+        derivative_bytes, derivative_mime = burn_server_redacted_derivative(
+            source_bytes,
+            validated_rects,
+        )
+    except ApiException:
+        raise
+
+    storage_key = generate_storage_key(derivative_mime)
+    # save_image_bytes re-strips metadata; derivative is already re-encoded PNG.
+    save_image_bytes(derivative_bytes, storage_key)
+
+    try:
+        image = PostImage(
+            owner_user_id=current_user.id,
+            post_id=post.id,
+            storage_key=storage_key,
+            original_filename=(
+                f"server-redacted-{(file.filename or 'card')[:480]}.png"
+            ),
+            content_type=derivative_mime,
+            size_bytes=len(derivative_bytes),
+            scope=ImageScope.PUBLIC,
+            server_redaction_applied=True,
+            redaction_rect_count=len(validated_rects),
         )
         db.add(image)
         db.commit()
@@ -305,6 +418,8 @@ async def upload_conversation_image(
             content_type=detected_mime,
             size_bytes=len(file_bytes),
             scope=ImageScope.CHAT,
+            server_redaction_applied=False,
+            redaction_rect_count=None,
         )
         db.add(image)
         db.flush()

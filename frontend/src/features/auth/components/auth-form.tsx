@@ -34,6 +34,7 @@ export function AuthForm({ mode }: AuthFormProps) {
   const auth = useAuth();
   const navigate = useNavigate();
   const [errorKey, setErrorKey] = useState<string | null>(null);
+  const [isPasswordVisible, setIsPasswordVisible] = useState(false);
   const isRegister = mode === "register";
 
   const {
@@ -97,13 +98,36 @@ export function AuthForm({ mode }: AuthFormProps) {
         <label htmlFor={`${mode}-password`} className="block text-sm font-medium">
           {t("auth.form.passwordLabel")}
         </label>
-        <input
-          id={`${mode}-password`}
-          type="password"
-          {...register("password")}
-          className="w-full rounded-2xl border border-line bg-white px-4 py-3 outline-none transition focus:border-accent"
-          placeholder={t("auth.form.passwordPlaceholder")}
-        />
+        <div className="relative">
+          <input
+            id={`${mode}-password`}
+            type={isPasswordVisible ? "text" : "password"}
+            {...register("password")}
+            className="w-full rounded-2xl border border-line bg-white px-4 py-3 pr-12 outline-none transition focus:border-accent"
+            placeholder={t("auth.form.passwordPlaceholder")}
+          />
+          <button
+            type="button"
+            onClick={() => setIsPasswordVisible((visible) => !visible)}
+            aria-label={t(isPasswordVisible ? "auth.form.hidePassword" : "auth.form.showPassword")}
+            aria-pressed={isPasswordVisible}
+            className="absolute inset-y-0 right-0 flex w-12 items-center justify-center rounded-r-2xl text-slate-500 transition hover:text-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset"
+          >
+            {isPasswordVisible ? (
+              <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 fill-none stroke-current" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="m3 3 18 18" />
+                <path d="M10.6 10.7a2 2 0 0 0 2.7 2.7" />
+                <path d="M9.9 4.2A10.7 10.7 0 0 1 12 4c5.5 0 9.3 4.8 10 8-.3 1.3-1.1 2.8-2.3 4.1" />
+                <path d="M6.2 6.2C4.4 7.5 3.2 9.7 2 12c.8 3.2 4.5 8 10 8 1.2 0 2.3-.2 3.3-.6" />
+              </svg>
+            ) : (
+              <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 fill-none stroke-current" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M2 12s3.5-8 10-8 10 8 10 8-3.5 8-10 8S2 12 2 12Z" />
+                <circle cx="12" cy="12" r="3" />
+              </svg>
+            )}
+          </button>
+        </div>
         {errors.password ? <p className="text-sm text-rose-600">{t(errors.password.message ?? "auth.form.validation.passwordRequired")}</p> : null}
       </div>
 

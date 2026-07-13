@@ -37,6 +37,11 @@ Use `USE_LOCAL_AI=false` or the default disabled AI config.
 Expected result: the app works without AI. Preview/publish remain deterministic
 and do not call AI title, rewrite, soft-PII, OCR, or moderation paths.
 
+**E2E note:** the full deterministic Playwright suite is only a green bar under
+Mode 0 (AI capabilities off). See
+`docs/runbooks/playwright-deterministic-mode0.md`. Do not report discovery
+counts or AI-enabled compose reuse as a full-suite pass.
+
 ## Public Privacy Preview / Publish
 
 1. Log in as any seeded user.
@@ -74,6 +79,22 @@ Expected result: the seeded active public posts are visible and clearly marked
 Expected result: the seeded student-card-like lost/found pair has one active
 match candidate, one active match, and one active conversation. Non-participants
 must not be able to read the conversation.
+
+### H1 — post-publish candidate scan (truthful wording)
+
+After publishing an active lost/found post, the system may run **one** best-effort
+candidate scan for that post. Candidates can appear under My Posts without
+pressing “Run candidate check” first. Manual re-run remains available.
+
+**Say:** automatic post-publish scan for candidates.
+**Do not say:** continuous watching, background worker, or automatic alerts /
+match/chat start from the scan alone.
+
+### H2/H3 — browser-local draft resume (truthful wording)
+
+Optional local resume stores only post type, category, and event times for the
+same user on this browser/device. Free-text description/location and private
+proof are never stored or restored. Any in-app reminder is local, not push.
 
 ## Admin Report Hide / Restore / Dismiss
 

@@ -46,6 +46,13 @@ Use this checklist to verify completeness before submission.
 - [ ] No AI moderation, matching authority, or safety decisions claimed
 - [ ] AI title/rewrite/soft-PII are documented as deferred
 - [ ] Vision/OCR claims are accurate: local OCR (Tesseract) + manual image redaction editor only; no automated pixel redaction or true pixel-vision claimed
+- [ ] Gemini fallback / Gemini direct availability are **not** claimed as live-proven
+- [x] LIVE-01B Vietnamese diacritics — **optional live proof, not a CI/result gate**:
+      claimed only if re-run with `PW_LIVE_AI=1` and recorded as a one-time opt-in
+      pass (Stage G session: proven once). Leaving this unchecked is intentional
+      when the operator is not re-demonstrating live AI; do not treat unchecked as
+      a product defect.
+- [ ] Normal UI does not expose provider/model product names
 - [ ] AI evidence appendix distinguishes included/excluded/future
 
 ## Security & Privacy
@@ -57,13 +64,16 @@ Use this checklist to verify completeness before submission.
 
 ## Final Docs
 
-- [ ] `docs/final/FINAL_REPORT.md` — executive summary with evidence map
-- [ ] `docs/final/FINAL_DEMO_SCRIPT.md` — repeatable walkthrough
+- [ ] `docs/final/FINAL_REPORT.md` — executive summary with evidence map + Stage G claim lock
+- [ ] `docs/final/FINAL_DEMO_SCRIPT.md` — repeatable walkthrough (H1/H2 truthful wording)
 - [ ] `docs/final/AI_EVIDENCE_APPENDIX.md` — AI claims and limits
 - [ ] `docs/final/SECURITY_PRIVACY_APPENDIX.md` — privacy boundaries
-- [ ] `docs/final/DEPLOYMENT_APPENDIX.md` — Docker Compose path
-- [ ] `docs/final/KNOWN_LIMITATIONS.md` — residual risks
+- [ ] `docs/final/DEPLOYMENT_APPENDIX.md` — Docker Compose path + named-volume uploads
+- [ ] `docs/final/KNOWN_LIMITATIONS.md` — residual risks (Mode 0 E2E, Gemini unproven, uploads)
 - [ ] `docs/final/SUBMISSION_CHECKLIST.md` — this checklist
+- [ ] `docs/runbooks/playwright-deterministic-mode0.md` — Mode 0 Playwright bar
+- [ ] `docs/deploy/G_PERSIST_01_UPLOAD_RECREATION_SMOKE.md` — corrected uploads proof
 - [ ] `docs/reports/phase13/phase13c_final_submission_report.md` — phase report
 - [ ] Demo/rollback playbooks in `docs/demo/`
 - [ ] Phase 12/13 reports in `docs/reports/`
+- [ ] Local claim lock (never stage): `.agent_ops/final_stage_before_packaging/CLAIM_LOCK.md`

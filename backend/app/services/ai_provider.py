@@ -32,6 +32,7 @@ class ProviderClient(Protocol):
         url: str,
         image_bytes: bytes | None = None,
         image_mime_type: str | None = None,
+        api_key: str | None = None,
     ) -> str:
         """Return raw model output text for the given prompt (and optional image)."""
 
@@ -54,6 +55,7 @@ class OllamaProvider:
         url: str,
         image_bytes: bytes | None = None,
         image_mime_type: str | None = None,
+        api_key: str | None = None,
     ) -> str:
         payload: dict[str, object] = {
             "model": model,
@@ -66,7 +68,7 @@ class OllamaProvider:
 
         # LOCAL_AI_MODEL_PATH is config-only in this task. It is reserved for a
         # future external launcher path and is never loaded from this repo here.
-        _ = (mode, model_path, image_mime_type)
+        _ = (mode, model_path, image_mime_type, api_key)
 
         response = httpx.post(
             f"{url.rstrip('/')}/api/generate",
@@ -100,12 +102,13 @@ class DeepSeekProvider:
         url: str,
         image_bytes: bytes | None = None,
         image_mime_type: str | None = None,
+        api_key: str | None = None,
     ) -> str:
         if image_bytes is not None:
             raise RuntimeError("DeepSeekProvider does not accept image input.")
 
         settings = get_settings()
-        api_key = settings.deepseek_api_key
+        api_key = api_key or settings.deepseek_api_key
         if not api_key:
             raise RuntimeError("DeepSeek API key is not configured.")
 
@@ -160,9 +163,10 @@ class GeminiProvider:
         url: str,
         image_bytes: bytes | None = None,
         image_mime_type: str | None = None,
+        api_key: str | None = None,
     ) -> str:
         settings = get_settings()
-        api_key = settings.gemini_api_key
+        api_key = api_key or settings.gemini_api_key
         if not api_key:
             raise RuntimeError("Gemini API key is not configured.")
 
@@ -237,9 +241,10 @@ class GLMProvider:
         url: str,
         image_bytes: bytes | None = None,
         image_mime_type: str | None = None,
+        api_key: str | None = None,
     ) -> str:
         settings = get_settings()
-        api_key = settings.zai_api_key
+        api_key = api_key or settings.zai_api_key
         if not api_key:
             raise RuntimeError("Z.AI API key is not configured.")
 

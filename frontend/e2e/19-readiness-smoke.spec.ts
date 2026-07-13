@@ -21,13 +21,14 @@ test.describe("Readiness smoke", () => {
     expect(resp.status()).toBe(200);
 
     const body = await resp.json();
-    expect(body).toEqual({
-      status: "ok",
-      service: "campus-lost-found-api",
-      database: "ok",
-    });
+    // Contract matches backend ReadinessResponse (includes store/redis probes).
+    expect(body.status).toBe("ok");
+    expect(body.service).toBe("campus-lost-found-api");
+    expect(body.database).toBe("ok");
+    expect(body.store_backend).toBeTruthy();
+    expect(["ok", "unavailable", "not_configured"]).toContain(body.redis);
     expect(Object.keys(body).sort()).toEqual(
-      ["database", "service", "status"].sort(),
+      ["database", "redis", "service", "status", "store_backend"].sort(),
     );
   });
 });

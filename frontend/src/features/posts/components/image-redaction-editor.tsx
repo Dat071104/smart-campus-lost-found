@@ -1,10 +1,40 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 
+/** Normalized rectangle fractions in [0, 1] image space (server redaction). */
+export interface NormalizedRedactionRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface RedactionConfirmMeta {
+  usedRedaction: boolean;
+  /** Source file before client burn — required for server-side redaction. */
+  sourceFile?: File | null;
+  /** Normalized rectangles for server burn; empty when unused. */
+  rectangles?: NormalizedRedactionRect[];
+}
+
 interface ImageRedactionEditorProps {
-  onRedactedFile: (file: File) => void;
+  onRedactedFile: (file: File, meta?: RedactionConfirmMeta) => void;
   onCancel: () => void;
   initialImage?: File | null;
+  /**
+   * When true, open getUserMedia once after mount/update.
+   * Only used after an explicit user action (Smart Draft "Take photo").
+   * Parent should clear the flag via onAutoStartWebcamHandled.
+   */
+  autoStartWebcam?: boolean;
+  onAutoStartWebcamHandled?: () => void;
+  /**
+   * Fail-closed student-card / ID path: hide unredacted "Use this image" and
+   * require at least one drawn rectangle before confirm.
+   */
+  requireRedaction?: boolean;
+  /** Optional prominent privacy notice above the editor. */
+  privacyWarning?: { title: string; body: string } | null;
 }
 
 interface Rect {
@@ -14,6 +44,22 @@ interface Rect {
   h: number;
 }
 
+function toNormalizedRects(
+  rects: Rect[],
+  displayW: number,
+  displayH: number,
+): NormalizedRedactionRect[] {
+  if (displayW <= 0 || displayH <= 0) return [];
+  return rects
+    .map((r) => ({
+      x: Math.max(0, Math.min(1, r.x / displayW)),
+      y: Math.max(0, Math.min(1, r.y / displayH)),
+      w: Math.max(0, Math.min(1, r.w / displayW)),
+      h: Math.max(0, Math.min(1, r.h / displayH)),
+    }))
+    .filter((r) => r.w > 0 && r.h > 0 && r.x + r.w <= 1.000001 && r.y + r.h <= 1.000001);
+}
+
 const MAX_CANVAS_W = 600;
 const MAX_CANVAS_H = 500;
 
@@ -21,6 +67,10 @@ export function ImageRedactionEditor({
   onRedactedFile,
   onCancel,
   initialImage,
+  autoStartWebcam = false,
+  onAutoStartWebcamHandled,
+  requireRedaction = false,
+  privacyWarning = null,
 }: ImageRedactionEditorProps) {
   const { t } = useTranslation();
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -44,7 +94,14 @@ export function ImageRedactionEditor({
   const [naturalSize, setNaturalSize] = useState({ w: 0, h: 0 });
   const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0 });
   const [redactedFile, setRedactedFile] = useState<File | null>(null);
+  /** Normalized rects captured at export time for server-side student-card redaction. */
+  const [pendingNormalizedRects, setPendingNormalizedRects] = useState<
+    NormalizedRedactionRect[]
+  >([]);
+  /** True when the parent already received the confirmed file (zero-rect one-click path). */
+  const [alreadyConfirmed, setAlreadyConfirmed] = useState(false);
   const [webcamError, setWebcamError] = useState<string | null>(null);
+  const [redactionRequiredError, setRedactionRequiredError] = useState(false);
 
   const hasWebcamSupport =
     typeof navigator !== "undefined" &&
@@ -63,10 +120,19 @@ export function ImageRedactionEditor({
     };
   }, [stopWebcamStream]);
 
-  /** Open the webcam and start a live preview. */
+  /** Open the webcam and start a live preview. Uses generic { video: true } only. */
   const handleOpenWebcam = useCallback(async () => {
     setWebcamError(null);
+    if (
+      typeof navigator === "undefined" ||
+      typeof navigator.mediaDevices?.getUserMedia !== "function"
+    ) {
+      setWebcamError(t("createPost.step2.webcam.unavailableNote"));
+      setMode("select");
+      return;
+    }
     try {
+      // Device-neutral: any browser-approved camera. No facingMode/environment force.
       const stream = await navigator.mediaDevices.getUserMedia({ video: true });
       streamRef.current = stream;
       setMode("webcam");
@@ -82,6 +148,25 @@ export function ImageRedactionEditor({
       setMode("select");
     }
   }, [stopWebcamStream, t]);
+
+  /** Explicit parent request (Smart Draft "Take photo") — never on mere mount without the flag. */
+  const autoStartRef = useRef(false);
+  useEffect(() => {
+    if (!autoStartWebcam) {
+      autoStartRef.current = false;
+      return;
+    }
+    if (autoStartRef.current) return;
+    autoStartRef.current = true;
+    let cancelled = false;
+    void handleOpenWebcam().finally(() => {
+      if (!cancelled) onAutoStartWebcamHandled?.();
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- edge-trigger on flag only
+  }, [autoStartWebcam]);
 
   /** Cancel the live webcam preview without capturing. */
   const handleCancelWebcam = useCallback(() => {
@@ -111,6 +196,7 @@ export function ImageRedactionEditor({
         setOriginalFile(file);
         setRectangles([]);
         setRedactedFile(null);
+        setAlreadyConfirmed(false);
         setMode("redact");
       },
       "image/png",
@@ -264,84 +350,149 @@ export function ImageRedactionEditor({
     [isDrawing, currentRect],
   );
 
-  /** Export the redacted image: burn black rectangles into the exported pixels. */
-  const handleApplyRedaction = useCallback(() => {
-    const img = imageRef.current;
-    const canvas = canvasRef.current;
-    if (!img || !canvas) return;
+  /**
+   * Rasterize the current canvas image (optionally burning redaction rectangles).
+   * Always re-encodes as PNG so EXIF/metadata from the original file is stripped.
+   * When `confirmImmediately` is true, hand the file to the parent in one action
+   * (zero-rectangle "Use this image" path). Otherwise enter the done/confirm step.
+   */
+  const exportRasterizedImage = useCallback(
+    (opts?: { confirmImmediately?: boolean }) => {
+      const img = imageRef.current;
+      const canvas = canvasRef.current;
+      if (!img || !canvas) return;
 
-    const displayW = canvas.width;
-    const displayH = canvas.height;
-    const scaleX = naturalSize.w / displayW;
-    const scaleY = naturalSize.h / displayH;
+      const displayW = canvas.width;
+      const displayH = canvas.height;
+      const scaleX = naturalSize.w / displayW;
+      const scaleY = naturalSize.h / displayH;
 
-    // Create off-screen canvas at full original resolution
-    const exportCanvas = document.createElement("canvas");
-    exportCanvas.width = naturalSize.w;
-    exportCanvas.height = naturalSize.h;
-    const ctx = exportCanvas.getContext("2d");
-    if (!ctx) return;
+      // Create off-screen canvas at full original resolution
+      const exportCanvas = document.createElement("canvas");
+      exportCanvas.width = naturalSize.w;
+      exportCanvas.height = naturalSize.h;
+      const ctx = exportCanvas.getContext("2d");
+      if (!ctx) return;
 
-    // Draw full-resolution image
-    ctx.drawImage(img, 0, 0, naturalSize.w, naturalSize.h);
+      // Draw full-resolution image
+      ctx.drawImage(img, 0, 0, naturalSize.w, naturalSize.h);
 
-    // Burn black rectangles at full resolution
-    ctx.fillStyle = "#000000";
-    for (const rect of rectangles) {
-      ctx.fillRect(
-        rect.x * scaleX,
-        rect.y * scaleY,
-        rect.w * scaleX,
-        rect.h * scaleY,
+      // Burn black rectangles at full resolution (no-op when none drawn)
+      ctx.fillStyle = "#000000";
+      for (const rect of rectangles) {
+        ctx.fillRect(
+          rect.x * scaleX,
+          rect.y * scaleY,
+          rect.w * scaleX,
+          rect.h * scaleY,
+        );
+      }
+
+      const normalized =
+        rectangles.length > 0
+          ? toNormalizedRects(rectangles, displayW, displayH)
+          : [];
+
+      // Export as PNG blob (metadata-stripped re-encode) for local preview / ordinary upload.
+      exportCanvas.toBlob(
+        (blob) => {
+          if (!blob) return;
+          const name =
+            (originalFile?.name || "image").replace(/\.[^.]+$/, "") + ".png";
+          const file = new File([blob], name, { type: "image/png" });
+          setPendingNormalizedRects(normalized);
+          if (opts?.confirmImmediately) {
+            // Zero-rectangle path: one explicit primary action confirms the photo.
+            setRedactedFile(file);
+            setAlreadyConfirmed(true);
+            setMode("done");
+            onRedactedFile(file, {
+              usedRedaction: false,
+              sourceFile: originalFile,
+              rectangles: [],
+            });
+            return;
+          }
+          setAlreadyConfirmed(false);
+          setRedactedFile(file);
+          setMode("done");
+        },
+        "image/png",
+        1.0,
       );
+    },
+    [rectangles, naturalSize, originalFile, onRedactedFile],
+  );
+
+  /** Apply drawn redaction rectangles, then require an explicit "use" confirm. */
+  const handleApplyRedaction = useCallback(() => {
+    if (requireRedaction && rectangles.length === 0) {
+      setRedactionRequiredError(true);
+      return;
     }
+    setRedactionRequiredError(false);
+    exportRasterizedImage({ confirmImmediately: false });
+  }, [exportRasterizedImage, rectangles.length, requireRedaction]);
 
-    // Export as PNG blob
-    exportCanvas.toBlob(
-      (blob) => {
-        if (!blob) return;
-        const name =
-          (originalFile?.name || "image").replace(/\.[^.]+$/, "") + ".png";
-        const file = new File([blob], name, { type: "image/png" });
-        setRedactedFile(file);
-        setMode("done");
-      },
-      "image/png",
-      1.0,
-    );
-  }, [rectangles, naturalSize, originalFile]);
+  /** Zero-rectangle primary action: rasterize + confirm in one explicit click. */
+  const handleUseImageWithoutRedaction = useCallback(() => {
+    // Fail-closed: never present unredacted confirm as a public-sharing path for IDs.
+    if (requireRedaction) {
+      setRedactionRequiredError(true);
+      return;
+    }
+    setRedactionRequiredError(false);
+    exportRasterizedImage({ confirmImmediately: true });
+  }, [exportRasterizedImage, requireRedaction]);
 
-  /** Select a new image file. */
+  /** Select a new image file. Replacing a capture stops any lingering tracks first. */
   const handleFileSelect = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
       const file = e.target.files?.[0];
       if (!file) return;
+      stopWebcamStream();
       setOriginalFile(file);
       setRectangles([]);
+      setPendingNormalizedRects([]);
       setRedactedFile(null);
+      setAlreadyConfirmed(false);
       setMode("redact");
     },
-    [],
+    [stopWebcamStream],
   );
 
   /** Remove the current image entirely. */
   const handleRemoveImage = useCallback(() => {
+    stopWebcamStream();
     setOriginalFile(null);
     setImageUrl(null);
     setRectangles([]);
+    setPendingNormalizedRects([]);
     setRedactedFile(null);
+    setAlreadyConfirmed(false);
     setMode("select");
     imageRef.current = null;
     // Notify parent that there is no image
     onCancel();
-  }, [onCancel]);
+  }, [onCancel, stopWebcamStream]);
 
   /** Confirm the redacted file and pass it to parent. */
   const handleConfirmRedacted = useCallback(() => {
     if (redactedFile) {
-      onRedactedFile(redactedFile);
+      const usedRedaction = rectangles.length > 0;
+      onRedactedFile(redactedFile, {
+        usedRedaction,
+        sourceFile: originalFile,
+        rectangles: usedRedaction ? pendingNormalizedRects : [],
+      });
     }
-  }, [redactedFile, onRedactedFile]);
+  }, [
+    redactedFile,
+    onRedactedFile,
+    rectangles.length,
+    originalFile,
+    pendingNormalizedRects,
+  ]);
 
   /** Handle canvas pointer events for both mouse and touch. */
   const pointerHandlers =
@@ -355,10 +506,25 @@ export function ImageRedactionEditor({
 
   // ---- Render ----
 
+  const privacyBanner =
+    privacyWarning != null ? (
+      <div
+        className="rounded-xl border border-amber-400 bg-amber-50 p-3 text-left"
+        data-testid="student-card-privacy-warning"
+        role="alert"
+      >
+        <p className="text-xs font-semibold text-amber-950">{privacyWarning.title}</p>
+        <p className="mt-1 text-xs leading-relaxed text-amber-900/90">{privacyWarning.body}</p>
+      </div>
+    ) : null;
+
   // Mode: SELECT (no image chosen yet)
+  // Device-neutral: no capture="environment" (must not force a mobile back camera).
+  // getUserMedia uses generic { video: true } only after explicit "Open webcam".
   if (mode === "select") {
     return (
-      <div className="space-y-3">
+      <div className="space-y-3" data-testid="image-redaction-select">
+        {privacyBanner}
         <label className="mb-1.5 block text-sm font-medium">
           {t("createPost.step2.image")}
         </label>
@@ -369,14 +535,15 @@ export function ImageRedactionEditor({
           <input
             type="file"
             accept="image/*"
-            capture="environment"
             onChange={handleFileSelect}
+            data-testid="image-upload-input"
             className="block flex-1 rounded-xl border border-line bg-white p-3 text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-accentSoft file:px-3 file:py-2 file:text-xs file:font-semibold file:text-ink"
           />
           {hasWebcamSupport && (
             <button
               type="button"
               onClick={handleOpenWebcam}
+              data-testid="image-open-webcam"
               className="rounded-full border border-line bg-white px-4 py-2 text-xs font-medium text-ink"
             >
               {t("createPost.step2.webcam.openButton")}
@@ -384,7 +551,9 @@ export function ImageRedactionEditor({
           )}
         </div>
         {webcamError && (
-          <p className="text-xs text-red-600">{webcamError}</p>
+          <p className="text-xs text-red-600" data-testid="webcam-error" role="alert">
+            {webcamError}
+          </p>
         )}
         <p className="mt-1 text-xs text-ink/50">
           {t("createPost.step2.imageHelp")}
@@ -396,7 +565,8 @@ export function ImageRedactionEditor({
   // Mode: WEBCAM (live preview, capture one frame)
   if (mode === "webcam") {
     return (
-      <div className="space-y-3">
+      <div className="space-y-3" data-testid="image-webcam-preview">
+        {privacyBanner}
         <label className="mb-1.5 block text-sm font-medium">
           {t("createPost.step2.image")}
         </label>
@@ -415,6 +585,7 @@ export function ImageRedactionEditor({
               <button
                 type="button"
                 onClick={handleCaptureFrame}
+                data-testid="image-webcam-capture"
                 className="rounded-full bg-accent px-4 py-1.5 text-xs font-medium text-white"
               >
                 {t("createPost.step2.webcam.capture")}
@@ -422,6 +593,7 @@ export function ImageRedactionEditor({
               <button
                 type="button"
                 onClick={handleCancelWebcam}
+                data-testid="image-webcam-cancel"
                 className="rounded-full border border-line bg-white px-4 py-1.5 text-xs font-medium text-ink"
               >
                 {t("createPost.step2.webcam.cancel")}
@@ -433,28 +605,39 @@ export function ImageRedactionEditor({
     );
   }
 
-  // Mode: DONE (redacted file ready)
+  // Mode: DONE (redacted / confirmed file ready)
   if (mode === "done" && redactedFile) {
+    const usedRedaction = rectangles.length > 0;
     return (
-      <div className="space-y-3">
+      <div className="space-y-3" data-testid="image-redaction-done">
+        {privacyBanner}
         <label className="mb-1.5 block text-sm font-medium">
           {t("createPost.step2.image")}
         </label>
         <div className="rounded-xl border border-green-300 bg-green-50 p-3 text-sm">
           <p className="mb-2 font-medium text-green-800">
-            {t("createPost.step2.redaction.applied")}
+            {alreadyConfirmed
+              ? t("createPost.step2.redaction.readyNoRedaction")
+              : usedRedaction
+                ? t("createPost.step2.redaction.applied")
+                : t("createPost.step2.redaction.readyNoRedaction")}
           </p>
           <p className="mb-2 text-xs text-green-700">
             {redactedFile.name} ({(redactedFile.size / 1024).toFixed(1)} KB)
           </p>
           <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={handleConfirmRedacted}
-              className="rounded-full bg-accent px-4 py-1.5 text-xs font-medium text-white"
-            >
-              {t("createPost.step2.redaction.useImage")}
-            </button>
+            {!alreadyConfirmed && (
+              <button
+                type="button"
+                onClick={handleConfirmRedacted}
+                data-testid="image-use-confirmed"
+                className="rounded-full bg-accent px-4 py-1.5 text-xs font-medium text-white"
+              >
+                {usedRedaction
+                  ? t("createPost.step2.redaction.useRedactedImage")
+                  : t("createPost.step2.redaction.useImage")}
+              </button>
+            )}
             <button
               type="button"
               onClick={handleRemoveImage}
@@ -472,7 +655,8 @@ export function ImageRedactionEditor({
   const rectCount = rectangles.length;
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-3" data-testid="image-redaction-edit">
+      {privacyBanner}
       <label className="mb-1.5 block text-sm font-medium">
         {t("createPost.step2.image")}
       </label>
@@ -495,20 +679,42 @@ export function ImageRedactionEditor({
 
         <div className="border-t border-line bg-slate-50 p-3">
           <p className="mb-1 text-xs text-ink/70">
-            {t("createPost.step2.redaction.drawHelp")}
+            {requireRedaction
+              ? t("createPost.step2.redaction.drawHelpRequired")
+              : t("createPost.step2.redaction.drawHelp")}
           </p>
-          <p className="mb-2 text-xs text-ink/50">
+          <p className="mb-2 text-xs text-ink/50" data-testid="image-redaction-rect-count">
             {t("createPost.step2.redaction.rectCount", { count: rectCount })}
           </p>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={handleApplyRedaction}
-              disabled={rectCount === 0}
-              className="rounded-full bg-accent px-4 py-1.5 text-xs font-medium text-white transition-opacity disabled:opacity-40"
+          {redactionRequiredError && (
+            <p
+              className="mb-2 text-xs font-medium text-red-600"
+              data-testid="image-redaction-required-error"
+              role="alert"
             >
-              {t("createPost.step2.redaction.apply")}
-            </button>
+              {t("createPost.step2.redaction.redactionRequired")}
+            </p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            {rectCount === 0 && !requireRedaction ? (
+              <button
+                type="button"
+                onClick={handleUseImageWithoutRedaction}
+                data-testid="image-use-without-redaction"
+                className="rounded-full bg-accent px-4 py-1.5 text-xs font-medium text-white"
+              >
+                {t("createPost.step2.redaction.useImage")}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleApplyRedaction}
+                data-testid="image-apply-redaction"
+                className="rounded-full bg-accent px-4 py-1.5 text-xs font-medium text-white"
+              >
+                {t("createPost.step2.redaction.apply")}
+              </button>
+            )}
             <button
               type="button"
               onClick={handleRemoveImage}

@@ -55,7 +55,7 @@ The frontend Docker path uses same-origin browser requests:
 | Data | Storage | Persistence |
 |------|---------|-------------|
 | Database | Docker volume `db_data` | Persistent across restarts |
-| Uploads | Container filesystem `/app/uploads` | **Ephemeral** — lost on container recreate |
+| Uploads | Named volume `uploads_data` mounted at `/app/uploads`; entrypoint ensures appuser (uid 1001) writability | **Durable** across normal container recreate/rebuild on the same host (G-PERSIST-01 corrected runbook). **Not** durable against `docker compose down -v` or volume delete. Not object storage. |
 | Demo seed | Database (via `scripts/demo_seed.py`) | Deterministic reset available |
 
 ## Environment Variables

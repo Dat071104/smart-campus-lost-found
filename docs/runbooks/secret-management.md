@@ -6,7 +6,7 @@
 
 This repo contains no integration with a cloud secret manager (HashiCorp Vault,
 AWS Secrets Manager, Azure Key Vault, GCP Secret Manager, or any similar service).
-There is no automated secret rotation, no secret lifecycle management, and no
+There is no cloud-managed secret lifecycle, no deployment-time secret rotation, and no
 audit trail for secret access outside the application's own audit-log tables.
 
 What IS implemented:
@@ -23,6 +23,12 @@ What IS implemented:
    (no empty string, no placeholder), so any code path that uses it before it is
    explicitly set will fail in a controlled way.
 
+4. **Bounded hosted-AI request failover** â€” numbered local-only key slots are
+   supported for DeepSeek, GLM and Gemini. A `401`, `403`, or `429` moves to the
+   next configured slot in the same request. A timeout or 5xx cools that slot and
+   moves to the next provider (then local Ollama where configured). This is not
+   cloud secret rotation and does not bypass provider quota or policy.
+
 ---
 
 ## What a production deploy needs (out of scope for this repo)
@@ -31,6 +37,7 @@ What IS implemented:
 |---|---|---|
 | Cloud secret manager integration | Vault/AWS/GCP/Azure — single source of truth for secrets | Not implemented |
 | Automated rotation | Rotate DEEPSEEK_API_KEY or JWT_SECRET_KEY without downtime | Not implemented |
+| Hosted AI slot failover | Bounded retry/cooldown across local numbered provider keys | Implemented; process-local |
 | Secret audit trail | Who accessed which secret, when | Not implemented |
 | Encryption at rest for .env files | Prevent plaintext secrets on disk | Not implemented |
 | Secrets in CI/CD | Inject secrets at build/deploy time without exposing them in logs | Out of scope |

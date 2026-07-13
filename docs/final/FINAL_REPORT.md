@@ -86,8 +86,29 @@ Detailed in `DEPLOYMENT_APPENDIX.md`:
 - Docker Compose path is verified for local/demo use.
 - Fresh compose lifecycle: `down → up --build → DB ready → backend healthy →
   frontend reachable → migrations → demo seed → API probe → browser smoke`.
-- Three services: PostgreSQL/pgvector, FastAPI backend, Vite frontend (dev server).
+- Uploads use a named volume plus an entrypoint ownership path (single-host
+  durability under G-PERSIST-01 corrected runbook; not object storage; not
+  durable after `down -v`).
 - Demo seed provides deterministic reset: 4 users, 5 posts, match/chat/report paths.
+
+---
+
+## Stage G claim lock (2026-07-10)
+
+Authoritative local packaging notes also live under `.agent_ops/` (never stage).
+Public claim wording for the final package:
+
+| Topic | Allowed claim | Must not claim |
+| --- | --- | --- |
+| H1 | One best-effort post-publish candidate scan | Continuous watch, worker, auto Match/Chat/alert |
+| H2/H3 | Browser-local resume/reminder of type, category, event times | Server autosave; free-text or private proof in browser storage |
+| LIVE-01B | Vietnamese-with-diacritics text assist path proven **once** | Multi-run SLA or production reliability |
+| Gemini | Architectural fallback may exist | Fallback live-proven; direct availability proven (503 observed once) |
+| Deterministic Playwright | Green only under documented **Mode 0** backend | Discovery counts as green; green under AI-on compose reuse |
+| Uploads | Named volume durable across normal recreate (corrected G-PERSIST-01) | Cloud object storage; survival of `down -v` |
+
+Operator Mode 0 E2E: `docs/runbooks/playwright-deterministic-mode0.md`.
+Uploads smoke: `docs/deploy/G_PERSIST_01_UPLOAD_RECREATION_SMOKE.md`.
 
 ---
 
@@ -100,10 +121,14 @@ Detailed in `DEPLOYMENT_APPENDIX.md`:
 - Deterministic matching (weighted scoring + hybrid semantic).
 - Bilingual UI (VI/EN).
 - Admin moderation surface.
-- Playwright E2E tests (18 passing).
+- Playwright E2E suite (historical Phase 12C baseline of 18 tests; suite has since
+  expanded—**do not** treat inventory counts as green without a Mode 0 run).
 - Deterministic demo seed and rollback playbook.
 - Docker Compose local readiness with health checks and documentation.
 - AI evidence package (Phase 11D) with safety claims, limitations, and test summary.
+- Stage H: post-publish candidate scan + privacy-safe local draft resume/reminder.
+- Stage G packaging/proof artifacts in tree (uploads entrypoint/runbook, Mode 0
+  Playwright preflight, LIVE-01B) subject to operator commit of explicit paths.
 
 ### Excluded from This Submission
 
@@ -111,14 +136,16 @@ Detailed in `DEPLOYMENT_APPENDIX.md`:
 - AI rewrite, title suggestion, or soft-PII detection in runtime.
 - Automated pixel redaction, AI auto-redaction, or true pixel-vision (manual image redaction editor + local Tesseract OCR are integrated; automated mask suggestion is Future/R&D).
 - AI moderation, AI matching authority, or AI safety decisions.
-- Push notifications, native mobile apps.
+- Proven Gemini runtime fallback or proven Gemini direct availability.
+- Push notifications, native mobile apps, durable matching workers.
+- Server draft autosave.
 - Expiry automation.
 - Full dual-confirmation resolve/archive browser E2E (covered by Phase 8 tests).
 
 ### Future Work Candidates
 
-- Production frontend build with nginx serving path.
-- Persistent upload volume management.
-- Lite Vision (Phase 13V) with private-image-only, user-confirmed flow.
+- Cloud/object-storage uploads if multi-host durability is required.
+- Accessibility polish (route error fallback, admin non-blocking status) if needed.
+- Lite Vision expansion remains constrained by privacy policy.
 - Expiry/extension automation.
 - Full dual-confirmation resolve/archive browser E2E.

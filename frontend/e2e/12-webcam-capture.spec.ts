@@ -43,7 +43,7 @@ test.describe("Phase 13W webcam capture", () => {
     await step1.locator("select").selectOption("wallet");
     await page.getByRole("button", { name: "Next", exact: true }).click();
 
-    const step2 = page.locator("fieldset", { has: page.getByText("Step 2: Description") });
+    const step2 = page.locator("fieldset", { has: page.getByText(/Step 2: Draft details|Step 2: Description/) });
 
     const openWebcamButton = step2.getByRole("button", { name: /Open webcam/ });
     await expect(openWebcamButton).toBeVisible();
@@ -78,7 +78,7 @@ test.describe("Phase 13W webcam capture", () => {
     await step1.locator("select").selectOption("key");
     await page.getByRole("button", { name: "Next", exact: true }).click();
 
-    const step2 = page.locator("fieldset", { has: page.getByText("Step 2: Description") });
+    const step2 = page.locator("fieldset", { has: page.getByText(/Step 2: Draft details|Step 2: Description/) });
 
     await expect(step2.getByRole("button", { name: /Open webcam/ })).toHaveCount(0);
     await expect(step2.locator('input[type="file"]')).toBeEnabled();

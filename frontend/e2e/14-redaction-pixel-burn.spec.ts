@@ -62,7 +62,7 @@ test.describe("Phase T3 redaction pixel-burn + original-not-uploaded", () => {
     await step1.locator("select").selectOption("wallet");
     await page.getByRole("button", { name: "Next", exact: true }).click();
 
-    const step2 = page.locator("fieldset", { has: page.getByText("Step 2: Description") });
+    const step2 = page.locator("fieldset", { has: page.getByText(/Step 2: Draft details|Step 2: Description/) });
     await step2
       .getByPlaceholder("Describe your item...")
       .fill("E2E fake synthetic redaction pixel-burn test image.");
@@ -95,14 +95,14 @@ test.describe("Phase T3 redaction pixel-burn + original-not-uploaded", () => {
     await expect(step2.getByText(/rectangle\(s\) drawn/)).toContainText("1", { timeout: 10_000 });
     await step2.getByRole("button", { name: "Apply redaction", exact: true }).click();
     await expect(step2.getByText("Redaction applied")).toBeVisible({ timeout: 10_000 });
-    await step2.getByRole("button", { name: "Use this image", exact: true }).click();
+    await step2.getByRole("button", { name: /Use redacted image|Use this image/ }).click();
 
     await page.getByRole("button", { name: "Next", exact: true }).click();
 
     const step3 = page.locator("fieldset", { has: page.getByText("Step 3: Review & submit") });
     await Promise.race([
-      step3
-        .getByRole("button", { name: "Save draft", exact: true })
+      page
+        .getByTestId("preview-post-cta")
         .click()
         .catch(() => undefined),
       page.getByRole("heading", { name: "Public Post Preview" }).waitFor({ timeout: 15_000 }),

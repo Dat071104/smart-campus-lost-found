@@ -9,9 +9,24 @@ User-uploaded images are stored on the Docker named volume mounted at
 - In the default local project name, Docker materializes that as
   `infra_uploads_data`
 
-The data shows this is **durable across normal `docker compose up/down`,
-container recreation, and image rebuilds on the same host** because the volume
-is external to the container filesystem.
+A fresh named volume is often created as `root:root`. The backend image therefore
+starts with `scripts/docker-entrypoint.sh`, which:
+
+1. creates `/app/uploads` if needed,
+2. `chown`s the mount to `appuser:appgroup` (uid/gid 1001) and **fails closed**
+   if ownership cannot be fixed,
+3. probes writability as uid 1001 before start,
+4. drops privileges with `setpriv` so PID 1 is appuser (1001:1001).
+
+The app process does **not** remain root. If the mount cannot be made writable
+for appuser, uvicorn does not start. Persistence across normal
+`docker compose up/down`, container recreation, and image rebuilds on the same
+host comes from the named volume being external to the container filesystem.
+
+**Operator note:** `docker compose exec` defaults to root (image has no
+`USER appuser`). For ownership/write proofs use
+`docker compose exec --user 1001:1001 …`. See
+`docs/deploy/G_PERSIST_01_UPLOAD_RECREATION_SMOKE.md`.
 
 ## What this does protect against
 

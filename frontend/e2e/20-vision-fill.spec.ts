@@ -19,7 +19,7 @@ function uniqueEmail(prefix: string) {
  * Mirrors the image setup in 11-text-ai-fill.spec.ts.
  */
 async function selectAndConfirmImage(page: Page) {
-  const step2 = page.locator("fieldset", { has: page.getByText("Step 2: Description") });
+  const step2 = page.locator("fieldset", { has: page.getByText(/Step 2: Draft details|Step 2: Description/) });
   const filePath = path.join(dirname, "support", "fixtures", "redaction-target.png");
   await step2.locator('input[type="file"]').setInputFiles(filePath);
 
@@ -35,7 +35,7 @@ async function selectAndConfirmImage(page: Page) {
 
   await expect(step2.getByText(/rectangle\(s\) drawn/)).toContainText("1", { timeout: 10_000 });
   await step2.getByRole("button", { name: "Apply redaction", exact: true }).click();
-  await step2.getByRole("button", { name: "Use this image", exact: true }).click();
+  await step2.getByRole("button", { name: /Use redacted image|Use this image/ }).click();
   return step2;
 }
 
@@ -69,7 +69,7 @@ test.describe("Phase 13V-F vision image-to-form autofill", () => {
     await step1.locator("select").selectOption("key");
     await page.getByRole("button", { name: "Next", exact: true }).click();
 
-    const step2 = page.locator("fieldset", { has: page.getByText("Step 2: Description") });
+    const step2 = page.locator("fieldset", { has: page.getByText(/Step 2: Draft details|Step 2: Description/) });
     const visionButton = step2.getByRole("button", { name: /Suggest from photo/ });
     await expect(visionButton).toHaveCount(0);
 
@@ -149,7 +149,7 @@ test.describe("Phase 13V-F vision image-to-form autofill", () => {
     await step1.locator("select").selectOption("key");
     await page.getByRole("button", { name: "Next", exact: true }).click();
 
-    const step2 = page.locator("fieldset", { has: page.getByText("Step 2: Description") });
+    const step2 = page.locator("fieldset", { has: page.getByText(/Step 2: Draft details|Step 2: Description/) });
 
     // Before an image is confirmed, the consent notice should NOT be visible
     await expect(step2.getByText(/Your image stays on the server/)).toHaveCount(0);
@@ -184,7 +184,7 @@ test.describe("Phase 13V-F vision image-to-form autofill", () => {
     await step1.locator("select").selectOption("key");
     await page.getByRole("button", { name: "Next", exact: true }).click();
 
-    const step2 = page.locator("fieldset", { has: page.getByText("Step 2: Description") });
+    const step2 = page.locator("fieldset", { has: page.getByText(/Step 2: Draft details|Step 2: Description/) });
     const filePath = path.join(dirname, "support", "fixtures", "redaction-target.png");
     await step2.locator('input[type="file"]').setInputFiles(filePath);
 

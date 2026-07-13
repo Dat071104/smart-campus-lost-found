@@ -142,7 +142,7 @@ test.describe("Stage D assistant match-first preview", () => {
       page.locator("fieldset", { has: page.getByText("Step 1: Post type") }),
     ).toBeVisible();
     await expect(
-      page.locator("fieldset", { has: page.getByText("Step 2: Description") }),
+      page.locator("fieldset", { has: page.getByText(/Step 2: Draft details|Step 2: Description/) }),
     ).toHaveCount(0);
 
     // Our seeded found post must appear among ranked results (not necessarily first if seed has others).
@@ -153,7 +153,7 @@ test.describe("Stage D assistant match-first preview", () => {
 
     // Explicit continue-to-draft path applies extracted fields.
     await page.getByTestId("assistant-match-continue-draft").click();
-    const step2 = page.locator("fieldset", { has: page.getByText("Step 2: Description") });
+    const step2 = page.locator("fieldset", { has: page.getByText(/Step 2: Draft details|Step 2: Description/) });
     await expect(step2).toBeVisible();
     await expect(step2.getByPlaceholder("Describe your item...")).toHaveValue(
       /Brown leather wallet/i,
@@ -212,12 +212,12 @@ test.describe("Stage D assistant match-first preview", () => {
 
     // Still not forced into posting.
     await expect(
-      page.locator("fieldset", { has: page.getByText("Step 2: Description") }),
+      page.locator("fieldset", { has: page.getByText(/Step 2: Draft details|Step 2: Description/) }),
     ).toHaveCount(0);
 
     await page.getByTestId("assistant-match-continue-draft").click();
     await expect(
-      page.locator("fieldset", { has: page.getByText("Step 2: Description") }),
+      page.locator("fieldset", { has: page.getByText(/Step 2: Draft details|Step 2: Description/) }),
     ).toBeVisible();
   });
 

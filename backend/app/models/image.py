@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID as UUIDValue
 
-from sqlalchemy import DateTime, Enum, ForeignKey, Integer, String, func
+from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, String, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -17,6 +17,8 @@ class PostImage(UUIDPrimaryKeyMixin, Base):
 
     storage_key is a server-generated UUID basename (e.g. uuid4.jpg).
     original_filename is stored for display only; never used as a path component.
+    server_redaction_applied marks durable provenance that the stored bytes are a
+    server-generated redacted derivative (student-card public path only).
     """
 
     __tablename__ = "post_images"
@@ -47,7 +49,7 @@ class PostImage(UUIDPrimaryKeyMixin, Base):
     )
     # Server-generated filename: uuid4 + safe extension. Never a user-supplied path.
     storage_key: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)
-    # Original filename from client – stored for display only, never used as path.
+    # Original filename from client – stored for display only, never used as a path.
     original_filename: Mapped[str | None] = mapped_column(String(500), nullable=True)
     content_type: Mapped[str] = mapped_column(String(100), nullable=False)
     size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -63,6 +65,16 @@ class PostImage(UUIDPrimaryKeyMixin, Base):
         default=ImageScope.PRIVATE,
         index=True,
     )
+    # Durable server-side provenance for redacted student-card derivatives.
+    # Client-only redaction flags must never set this field.
+    server_redaction_applied: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default="false",
+        index=True,
+    )
+    redaction_rect_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

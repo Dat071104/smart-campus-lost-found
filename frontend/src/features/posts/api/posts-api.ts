@@ -414,11 +414,22 @@ export interface ImageUploadResponse {
   size_bytes: number;
   created_at: string;
   url: string;
+  server_redaction_applied?: boolean;
+  redaction_rect_count?: number | null;
+}
+
+/** Normalized rectangle fractions in [0, 1] image space. */
+export interface NormalizedRedactionRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
 /**
  * Upload an image for a post. Scope: 'public' or 'private' (default: private).
  * Uses multipart/form-data so no Content-Type header is set manually.
+ * student_card generic public upload is forced private server-side.
  */
 export function uploadPostImage(
   postId: string,
@@ -430,6 +441,27 @@ export function uploadPostImage(
   formData.append("file", file);
   return apiUpload<ImageUploadResponse>(
     `/api/v1/posts/${postId}/images?scope=${scope}`,
+    formData,
+    authToken
+  );
+}
+
+/**
+ * Server-generated redacted public derivative for student_card only.
+ * Sends source image + normalized rectangles; server burns black pixels.
+ * Raw source is never public-scoped.
+ */
+export function uploadServerRedactedStudentCardImage(
+  postId: string,
+  sourceFile: File,
+  rectangles: NormalizedRedactionRect[],
+  authToken: string
+): Promise<ImageUploadResponse> {
+  const formData = new FormData();
+  formData.append("file", sourceFile);
+  formData.append("rectangles", JSON.stringify(rectangles));
+  return apiUpload<ImageUploadResponse>(
+    `/api/v1/posts/${postId}/images/server-redacted`,
     formData,
     authToken
   );

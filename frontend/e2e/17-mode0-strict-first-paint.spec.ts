@@ -16,7 +16,7 @@ async function openCreatePostStep2(page: Page) {
   await step1.locator("select").selectOption("wallet");
   await page.getByRole("button", { name: "Next", exact: true }).click();
 
-  return page.locator("fieldset", { has: page.getByText("Step 2: Description") });
+  return page.locator("fieldset", { has: page.getByText(/Step 2: Draft details|Step 2: Description/) });
 }
 
 test.describe("Phase T6 Mode 0 strict first-paint gate", () => {

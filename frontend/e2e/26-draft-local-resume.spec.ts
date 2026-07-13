@@ -77,7 +77,7 @@ async function fillDraftBasics(
 
   if (opts?.goToStep2 !== false) {
     await page.getByRole("button", { name: "Next", exact: true }).click();
-    const step2 = page.locator("fieldset", { has: page.getByText("Step 2: Description") });
+    const step2 = page.locator("fieldset", { has: page.getByText(/Step 2: Draft details|Step 2: Description/) });
     if (opts?.description !== undefined) {
       await step2.getByPlaceholder("Describe your item...").fill(opts.description);
     }
@@ -304,7 +304,7 @@ test.describe("Stage H2/H3 final fail-closed local draft resume", () => {
     await page.getByRole("button", { name: "Next", exact: true }).click();
     const step3 = page.locator("fieldset", { has: page.getByText("Step 3: Review & submit") });
     await Promise.race([
-      step3.getByRole("button", { name: "Save draft", exact: true }).click().catch(() => undefined),
+      page.getByTestId("preview-post-cta").click().catch(() => undefined),
       page.getByRole("heading", { name: "Public Post Preview" }).waitFor({ timeout: 15_000 }),
     ]);
     await expect(page.getByRole("heading", { name: "Public Post Preview" })).toBeVisible({

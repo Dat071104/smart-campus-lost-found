@@ -27,14 +27,17 @@ RUN pip install --no-cache-dir --upgrade pip \
     && pip install --no-cache-dir . \
     && mkdir -p /app/uploads
 
-# Ensure uploads dir is writable by the non-root user
+# Ensure image-layer uploads dir is owned correctly (volume mounts still need entrypoint).
 RUN chown -R appuser:appgroup /app/uploads /app
 
 COPY scripts ./scripts
+# Entrypoint fixes ownership of a fresh mounted uploads volume, then drops to appuser.
+RUN chmod +x /app/scripts/docker-entrypoint.sh \
+    && chown appuser:appgroup /app/scripts/docker-entrypoint.sh
 
 EXPOSE 8000
 
-# Drop root
-USER appuser
-
+# Start as root only long enough for entrypoint to chown the mounted volume and
+# setpriv-drop to uid/gid 1001 (appuser). The app process never stays root.
+ENTRYPOINT ["/app/scripts/docker-entrypoint.sh"]
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

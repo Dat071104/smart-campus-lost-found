@@ -52,8 +52,17 @@ test.describe("Stage E showcase: lost text → review → publish → feed", () 
     const suggestRes = await suggestWait;
     expect(suggestRes.ok()).toBeTruthy();
 
-    // --- autofill + review (step 2) ---
-    const step2 = page.locator("fieldset", { has: page.getByText("Step 2: Description") });
+    // Complete Smart Draft auto-advances to Review (step 3) — never auto-publishes.
+    const step3 = page.locator("fieldset", { has: page.getByText("Step 3: Review & submit") });
+    await expect(step3).toBeVisible();
+    await expect(step3.getByText(publicDescription)).toBeVisible();
+    await expect(step3.getByText("Wallet", { exact: true })).toBeVisible();
+    await expect(page.getByTestId("ai-assistant-badge")).toBeVisible();
+    await expect(page.getByTestId("assistant-hint")).toBeVisible();
+
+    // Editable fields remain reachable via Back.
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    const step2 = page.locator("fieldset", { has: page.getByText(/Step 2: Draft details|Step 2: Description/) });
     await expect(step2).toBeVisible();
     await expect(step2.getByPlaceholder("Describe your item...")).toHaveValue(publicDescription);
     await expect(step2.getByPlaceholder("e.g. Library 1st floor")).toHaveValue(
@@ -62,8 +71,8 @@ test.describe("Stage E showcase: lost text → review → publish → feed", () 
     await expect(step2.locator('input[type="datetime-local"]').nth(0)).toHaveValue(
       "2026-07-08T17:30",
     );
-    await expect(page.getByTestId("ai-assistant-badge")).toBeVisible();
-    await expect(page.getByTestId("assistant-hint")).toBeVisible();
+    // Smart Draft does not invent an end time from a single timestamp.
+    await expect(step2.locator('input[type="datetime-local"]').nth(1)).toHaveValue("");
 
     // Category applied on step 1.
     await page.getByRole("button", { name: "Back", exact: true }).click();
@@ -73,7 +82,6 @@ test.describe("Stage E showcase: lost text → review → publish → feed", () 
     // --- review step 3: private proof must stay empty ---
     await page.getByRole("button", { name: "Next", exact: true }).click();
     await page.getByRole("button", { name: "Next", exact: true }).click();
-    const step3 = page.locator("fieldset", { has: page.getByText("Step 3: Review & submit") });
     await expect(step3.getByText(publicDescription)).toBeVisible();
     await expect(step3.getByText("Wallet", { exact: true })).toBeVisible();
     await expect(step3.getByPlaceholder("Contact info, student ID, full name...")).toHaveValue("");

@@ -10,6 +10,7 @@ import httpx
 
 from app.core.config import Settings, get_settings
 from app.models.enums import PostCategory, enum_values
+from app.services.ai_key_pool import run_with_provider_key_pool
 from app.services.ai_provider import get_provider_client
 from app.services.category_output_parser import parse_category_output, parse_json_object_output
 from app.services.sanitizer import contains_raw_pii, sanitize_text
@@ -47,6 +48,7 @@ class CategoryAIClient(Protocol):
         model: str,
         model_path: str | None,
         url: str,
+        api_key: str | None = None,
     ) -> str:
         """Return raw model output for the category contract."""
 
@@ -66,16 +68,20 @@ class HttpLocalAICategoryClient:
         model: str,
         model_path: str | None,
         url: str,
+        api_key: str | None = None,
     ) -> str:
         provider = get_provider_client(self._provider_name)
-        return provider.generate(
-            prompt=prompt,
-            timeout_ms=timeout_ms,
-            mode=mode,
-            model=model,
-            model_path=model_path,
-            url=url,
-        )
+        kwargs: dict[str, object] = {
+            "prompt": prompt,
+            "timeout_ms": timeout_ms,
+            "mode": mode,
+            "model": model,
+            "model_path": model_path,
+            "url": url,
+        }
+        if api_key is not None:
+            kwargs["api_key"] = api_key
+        return provider.generate(**kwargs)
 
 
 def suggest_category_ai(
@@ -115,85 +121,44 @@ def suggest_category_ai(
         locale=request.locale,
         category_candidates=category_candidates,
     )
-    provider_name = _resolve_text_provider(cfg)
-    ai_client = client or HttpLocalAICategoryClient(provider_name=provider_name)
-    started = time.perf_counter()
+    last_failure: CategorySuggestionResult | None = None
+    attempts = _build_text_provider_chain(cfg) if client is None else [_primary_text_attempt(cfg)]
+    for attempt in attempts:
+        ai_client = client or HttpLocalAICategoryClient(provider_name=attempt.provider)
+        started = time.perf_counter()
+        try:
+            raw_output = _generate_text_output(
+                ai_client=ai_client,
+                prompt=prompt,
+                settings=cfg,
+                attempt=attempt,
+                use_key_pool=client is None,
+            )
+        except (TimeoutError, httpx.TimeoutException):
+            latency_ms = _elapsed_ms(started)
+            last_failure = _result(ok=False, category=None, source="fallback", reason="fallback_timeout", latency_ms=latency_ms)
+            continue
+        except Exception:
+            latency_ms = _elapsed_ms(started)
+            logger.exception("Text AI category request failed.", extra={"mode": mode, "latency_ms": latency_ms, "text_provider": attempt.provider})
+            last_failure = _result(ok=False, category=None, source="fallback", reason="fallback_ai_error", latency_ms=latency_ms)
+            continue
 
-    try:
-        raw_output = ai_client.generate_category_output(
-            prompt=prompt,
-            timeout_ms=_resolve_text_timeout_ms(cfg),
-            mode=mode,
-            model=_resolve_text_model(cfg),
-            model_path=_resolve_text_model_path(cfg),
-            url=_resolve_text_url(cfg),
-        )
-    except TimeoutError:
         latency_ms = _elapsed_ms(started)
-        _log_result(mode=mode, source="fallback", reason="fallback_timeout", latency_ms=latency_ms)
-        return _result(
-            ok=False,
-            category=None,
-            source="fallback",
-            reason="fallback_timeout",
-            latency_ms=latency_ms,
-        )
-    except httpx.TimeoutException:
-        latency_ms = _elapsed_ms(started)
-        _log_result(mode=mode, source="fallback", reason="fallback_timeout", latency_ms=latency_ms)
-        return _result(
-            ok=False,
-            category=None,
-            source="fallback",
-            reason="fallback_timeout",
-            latency_ms=latency_ms,
-        )
-    except Exception:
-        latency_ms = _elapsed_ms(started)
-        logger.exception(
-            "Local AI category request failed.",
-            extra={"mode": mode, "latency_ms": latency_ms},
-        )
-        return _result(
-            ok=False,
-            category=None,
-            source="fallback",
-            reason="fallback_ai_error",
-            latency_ms=latency_ms,
-        )
+        parsed = parse_category_output(raw_output)
+        if not parsed["ok"]:
+            last_failure = _result(ok=False, category=None, source="fallback", reason=_map_parser_reason(parsed["reason"]), latency_ms=latency_ms)
+            continue
+        category = parsed["category"]
+        if category not in category_candidates:
+            last_failure = _result(ok=False, category=None, source="fallback", reason="fallback_unknown_category", latency_ms=latency_ms)
+            continue
+        _log_result(mode=mode, source="ai", reason="ok", latency_ms=latency_ms)
+        return _result(ok=True, category=category, source="ai", reason="ok", latency_ms=latency_ms)
 
-    latency_ms = _elapsed_ms(started)
-    parsed = parse_category_output(raw_output)
-    if not parsed["ok"]:
-        reason = _map_parser_reason(parsed["reason"])
-        _log_result(mode=mode, source="fallback", reason=reason, latency_ms=latency_ms)
-        return _result(
-            ok=False,
-            category=None,
-            source="fallback",
-            reason=reason,
-            latency_ms=latency_ms,
-        )
-
-    category = parsed["category"]
-    if category not in category_candidates:
-        _log_result(mode=mode, source="fallback", reason="fallback_unknown_category", latency_ms=latency_ms)
-        return _result(
-            ok=False,
-            category=None,
-            source="fallback",
-            reason="fallback_unknown_category",
-            latency_ms=latency_ms,
-        )
-
-    _log_result(mode=mode, source="ai", reason="ok", latency_ms=latency_ms)
-    return _result(
-        ok=True,
-        category=category,
-        source="ai",
-        reason="ok",
-        latency_ms=latency_ms,
-    )
+    assert last_failure is not None
+    _log_result(mode=mode, source="fallback", reason=last_failure["reason"], latency_ms=last_failure["latency_ms"])
+    return last_failure
 
 
 def _normalize_candidates(category_candidates: Sequence[str] | None) -> tuple[str, ...]:
@@ -230,8 +195,70 @@ def _resolve_text_url(settings: Settings) -> str:
     )
 
 
-def _resolve_text_timeout_ms(settings: Settings) -> int:
-    return int(getattr(settings, "local_ai_timeout_ms", 12000))
+def _resolve_text_timeout_ms(settings: Settings, provider: str) -> int:
+    if provider in {"deepseek", "gemini", "glm"}:
+        return int(getattr(settings, "ai_hosted_timeout_ms", 20000))
+    return int(getattr(settings, "local_ai_timeout_ms", 60000))
+
+
+@dataclass(frozen=True)
+class _TextAttempt:
+    provider: str
+    model: str
+    model_path: str | None
+    url: str
+
+
+def _primary_text_attempt(settings: Settings) -> _TextAttempt:
+    return _TextAttempt(
+        provider=_resolve_text_provider(settings),
+        model=_resolve_text_model(settings),
+        model_path=_resolve_text_model_path(settings),
+        url=_resolve_text_url(settings),
+    )
+
+
+def _build_text_provider_chain(settings: Settings) -> list[_TextAttempt]:
+    """Use hosted text first, then the configured local provider once."""
+    primary = _primary_text_attempt(settings)
+    chain = [primary]
+    local_provider = getattr(settings, "local_ai_provider", "ollama").strip().lower()
+    if primary.provider != local_provider and primary.provider in {"deepseek", "gemini", "glm"}:
+        chain.append(
+            _TextAttempt(
+                provider=local_provider,
+                model=getattr(settings, "local_ai_model", "gemma3:4b"),
+                model_path=getattr(settings, "local_ai_model_path", None),
+                url=getattr(settings, "local_ai_url", "http://localhost:11434"),
+            )
+        )
+    return chain
+
+
+def _generate_text_output(
+    *,
+    ai_client: CategoryAIClient,
+    prompt: str,
+    settings: Settings,
+    attempt: _TextAttempt,
+    use_key_pool: bool,
+) -> str:
+    def _invoke(api_key: str | None) -> str:
+        kwargs: dict[str, object] = {
+            "prompt": prompt,
+            "timeout_ms": _resolve_text_timeout_ms(settings, attempt.provider),
+            "mode": settings.local_ai_mode,
+            "model": attempt.model,
+            "model_path": attempt.model_path,
+            "url": attempt.url,
+        }
+        if api_key is not None:
+            kwargs["api_key"] = api_key
+        return ai_client.generate_category_output(**kwargs)
+
+    if not use_key_pool:
+        return _invoke(None)
+    return run_with_provider_key_pool(settings=settings, provider=attempt.provider, invoke=_invoke)
 
 
 def _build_prompt(
@@ -353,7 +380,8 @@ def suggest_text_autofill(
     category, description, location_text, event_time_start, event_time_end,
     assistant_hint, and missing_fields.
 
-    The old ``suggest_category_ai`` is completely unchanged.
+    The category and expanded-autofill paths share the same bounded hosted →
+    local fallback policy.
     """
     cfg = settings or get_settings()
     mode = cfg.local_ai_mode
@@ -384,57 +412,59 @@ def suggest_text_autofill(
         locale=request.locale,
         category_candidates=category_candidates,
     )
-    provider_name = _resolve_text_provider(cfg)
-    ai_client = client or HttpLocalAICategoryClient(provider_name=provider_name)
-    started = time.perf_counter()
+    last_failure: TextSuggestionResult | None = None
+    attempts = _build_text_provider_chain(cfg) if client is None else [_primary_text_attempt(cfg)]
+    for attempt in attempts:
+        ai_client = client or HttpLocalAICategoryClient(provider_name=attempt.provider)
+        started = time.perf_counter()
+        try:
+            raw_output = _generate_text_output(
+                ai_client=ai_client,
+                prompt=prompt,
+                settings=cfg,
+                attempt=attempt,
+                use_key_pool=client is None,
+            )
+        except (TimeoutError, httpx.TimeoutException):
+            last_failure = _text_autofill_fallback(_elapsed_ms(started), "fallback_timeout")
+            continue
+        except Exception:
+            latency_ms = _elapsed_ms(started)
+            logger.exception(
+                "Text AI autofill request failed.",
+                extra={"mode": mode, "latency_ms": latency_ms, "text_provider": attempt.provider},
+            )
+            last_failure = _text_autofill_fallback(latency_ms, "fallback_ai_error")
+            continue
 
-    try:
-        raw_output = ai_client.generate_category_output(
-            prompt=prompt,
-            timeout_ms=_resolve_text_timeout_ms(cfg),
-            mode=mode,
-            model=_resolve_text_model(cfg),
-            model_path=_resolve_text_model_path(cfg),
-            url=_resolve_text_url(cfg),
-        )
-    except (TimeoutError, httpx.TimeoutException):
         latency_ms = _elapsed_ms(started)
-        _log_result(mode=mode, source="fallback", reason="fallback_timeout", latency_ms=latency_ms)
-        return _text_autofill_fallback(latency_ms, "fallback_timeout")
-    except Exception:
-        latency_ms = _elapsed_ms(started)
-        logger.exception(
-            "Text AI autofill request failed.",
-            extra={"mode": mode, "latency_ms": latency_ms},
+        parsed = parse_json_object_output(raw_output)
+        if not parsed["ok"] or parsed["payload"] is None:
+            last_failure = _text_autofill_fallback(latency_ms, _map_parser_reason(parsed["reason"]))
+            continue
+        extracted = _extract_autofill_fields(parsed["payload"])
+        if not extracted["ok"]:
+            last_failure = _text_autofill_fallback(latency_ms, extracted["reason"])
+            continue
+
+        _log_result(mode=mode, source="ai", reason="ok", latency_ms=latency_ms)
+        return _text_autofill_result(
+            ok=True,
+            category=extracted["category"],
+            description=extracted["description"],
+            location_text=extracted["location_text"],
+            event_time_start=extracted["event_time_start"],
+            event_time_end=extracted["event_time_end"],
+            assistant_hint=extracted["assistant_hint"],
+            missing_fields=extracted["missing_fields"],
+            source="ai",
+            reason="ok",
+            latency_ms=latency_ms,
         )
-        return _text_autofill_fallback(latency_ms, "fallback_ai_error")
 
-    latency_ms = _elapsed_ms(started)
-    parsed = parse_json_object_output(raw_output)
-    if not parsed["ok"] or parsed["payload"] is None:
-        reason = _map_parser_reason(parsed["reason"])
-        _log_result(mode=mode, source="fallback", reason=reason, latency_ms=latency_ms)
-        return _text_autofill_fallback(latency_ms, reason)
-
-    extracted = _extract_autofill_fields(parsed["payload"])
-    if not extracted["ok"]:
-        _log_result(mode=mode, source="fallback", reason=extracted["reason"], latency_ms=latency_ms)
-        return _text_autofill_fallback(latency_ms, extracted["reason"])
-
-    _log_result(mode=mode, source="ai", reason="ok", latency_ms=latency_ms)
-    return _text_autofill_result(
-        ok=True,
-        category=extracted["category"],
-        description=extracted["description"],
-        location_text=extracted["location_text"],
-        event_time_start=extracted["event_time_start"],
-        event_time_end=extracted["event_time_end"],
-        assistant_hint=extracted["assistant_hint"],
-        missing_fields=extracted["missing_fields"],
-        source="ai",
-        reason="ok",
-        latency_ms=latency_ms,
-    )
+    assert last_failure is not None
+    _log_result(mode=mode, source="fallback", reason=last_failure["reason"], latency_ms=last_failure["latency_ms"])
+    return last_failure
 
 
 def _build_autofill_prompt(

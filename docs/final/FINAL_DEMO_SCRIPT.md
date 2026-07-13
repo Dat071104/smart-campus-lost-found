@@ -123,29 +123,56 @@ Open `http://localhost:8080` in a browser.
 - Email: `demo-lost-user@example.com`
 - Password: `DemoPassword123!`
 - Navigate to "My Posts" and see your posts.
-- Run match candidates on the lost student-card-like post.
+- Inspect match candidates (seeded pair may already show candidates).
+- Optional: publish a new post and note **H1** — one automatic post-publish
+  candidate scan may fill candidates without pressing “Run candidate check”
+  first. Starting a match remains **manual**. Do **not** say the system
+  continuously watches or alerts on every candidate.
 - View the existing chat with the found-item user.
 
-### 5c. Login as Admin
+### 5c. Privacy-safe draft resume (H2/H3)
+- Start a draft: set type + category (+ optional times); enter free-text
+  description/location only as demo typing (it will **not** be stored locally).
+- Leave and return (or reload create-post): opt-in restore offers type/category/
+  times only; free text must be re-entered.
+- Reminder, if shown, is **browser/device-local**, not a server push.
+
+### 5d. Login as Admin
 - Email: `demo-admin@example.com`
 - Password: `DemoPassword123!`
 - Navigate to the admin page and see the open report queue.
 - Hide, restore, or dismiss the reported post.
 
-### 5d. VI Locale Smoke
+### 5e. VI Locale Smoke
 - Login as `demo-found-user@example.com` (locale=vi).
 - Confirm navigation is functional in Vietnamese.
+- Optional (operator-gated live): reviewed text assist with a Vietnamese
+  diacritics prompt was proven once as LIVE-01B — not required for core demo.
 
 ---
 
 ## Step 6: Run Browser Smoke Test
+
+Compose-seed smoke (demo data preserved path):
 
 ```powershell
 cd frontend
 node node_modules/@playwright/test/cli.js test -c playwright.compose-smoke.config.ts
 ```
 
-Expected: `3 passed`.
+Expected: `3 passed` (compose-smoke config).
+
+Full deterministic suite (optional; **Mode 0 backend required**):
+
+```powershell
+# See docs/runbooks/playwright-deterministic-mode0.md
+# Do not reuse a USE_LOCAL_AI=true compose backend for this bar.
+cd frontend
+npm run e2e:deterministic
+```
+
+Opt-in live suite is **separate** (`PW_LIVE_AI=1`) and must not be mixed into
+the deterministic pass claim.
 
 ---
 
@@ -172,12 +199,16 @@ docker compose -f infra/docker-compose.yml exec backend python scripts/demo_seed
 
 ## Limitation Notes for Demo Presenters
 
-- Mode 1 (AI category suggestion) has a capability-gated text-AI suggest
-  affordance in the create-draft form. It is hidden by default in Mode 0 and
-  appears only after `/capabilities` reports `text_ai_suggest=true`.
-- There is no provider/model control panel in the browser. If you demonstrate
-  the local-AI flow, run with `USE_LOCAL_AI=true` and `LOCAL_AI_MODE=local_demo`,
-  then use the create-draft text suggestion path or refer to
-  `docs/demo/AI_MODE_DEMO_SCRIPT.md` for the API-level flow.
-- The frontend runs the Vite dev server, not a hardened production build.
+- Mode 1 / hosted assist is capability-gated and fail-closed. Mode 0 hides
+  AI affordances. Do **not** name providers in the student UI.
+- Do **not** claim Gemini fallback or “Gemini is live-proven.” A temporary
+  direct availability check returned HTTP 503; fallback was not live-proven.
+- Uploads use a Docker named volume (single-host). Durable across normal
+  container recreate under the G-PERSIST-01 corrected runbook; **not** durable
+  after `docker compose down -v`.
+- H1 is one post-publish scan, not continuous matching/alerts.
+- H2 does not save free-text description/location or private proof in the browser.
+- Full Playwright “all green” requires the Mode 0 environment
+  (`docs/runbooks/playwright-deterministic-mode0.md`). Discovery counts are not
+  a green suite.
 - If you run backend tests before a demo, reseed the database afterward.

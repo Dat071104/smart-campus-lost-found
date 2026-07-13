@@ -109,7 +109,9 @@ export async function mockVisionSuggest(page: Page, payload: ShowcaseSuggestPayl
  * Returns the step-2 fieldset locator.
  */
 export async function selectAndConfirmImage(page: Page) {
-  const step2 = page.locator("fieldset", { has: page.getByText("Step 2: Description") });
+  const step2 = page.locator("fieldset", {
+    has: page.getByText(/Step 2: Draft details|Step 2: Description|Bước 2:/),
+  });
   const filePath = path.join(dirname, "fixtures", "redaction-target.png");
   await step2.locator('input[type="file"]').setInputFiles(filePath);
 
@@ -123,42 +125,49 @@ export async function selectAndConfirmImage(page: Page) {
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 10 });
   await page.mouse.up();
 
-  await expect(step2.getByText(/rectangle\(s\) drawn/)).toContainText("1", { timeout: 10_000 });
-  await step2.getByRole("button", { name: "Apply redaction", exact: true }).click();
-  await step2.getByRole("button", { name: "Use this image", exact: true }).click();
+  await expect(step2.getByText(/rectangle\(s\) drawn|Đã vẽ \d+ hình chữ nhật/)).toContainText(
+    "1",
+    { timeout: 10_000 },
+  );
+  await step2.getByRole("button", { name: /Apply redaction|Áp dụng che/ }).click();
+  await step2
+    .getByRole("button", { name: /Use redacted image|Dùng ảnh đã che|Use this image|Dùng ảnh này/ })
+    .click();
   return step2;
 }
 
 /**
- * Step 3 → Save draft → Public Post Preview → Confirm and Publish.
+ * Step 3 → Preview post → Public Post Preview → Confirm and Publish.
  * Handles the publish-success match-reassurance modal.
  */
 export async function reviewPublishThroughUi(page: Page, options?: { privateInfo?: string }) {
-  const step3 = page.locator("fieldset", { has: page.getByText("Step 3: Review & submit") });
+  const step3 = page.locator("fieldset", {
+    has: page.getByText(/Step 3: Review & submit|Bước 3: Xác nhận & gửi/),
+  });
   await expect(step3).toBeVisible();
 
-  // Private proof remains manual-only unless the caller opts in.
-  const privateField = step3.getByPlaceholder("Contact info, student ID, full name...");
+  // Private proof remains manual-only unless the caller explicitly opts in.
+  // Do not assert an English-only placeholder in normal reviewed-publish flows.
   if (options?.privateInfo) {
+    const privateField = step3.getByTestId("private-identifying-info");
+    await expect(privateField).toHaveCount(1);
     await privateField.fill(options.privateInfo);
-  } else {
-    await expect(privateField).toHaveValue("");
   }
 
   await Promise.race([
-    page.getByRole("button", { name: "Save draft", exact: true }).click().catch(() => undefined),
-    page.getByRole("heading", { name: "Public Post Preview" }).waitFor({ timeout: 15_000 }),
+    page.getByTestId("preview-post-cta").click().catch(() => undefined),
+    page.getByRole("heading", { name: /Public Post Preview|Xem trước tin đăng công khai/ }).waitFor({ timeout: 15_000 }),
   ]);
 
-  await expect(page.getByRole("heading", { name: "Public Post Preview" })).toBeVisible({
+  await expect(page.getByRole("heading", { name: /Public Post Preview|Xem trước tin đăng công khai/ })).toBeVisible({
     timeout: 15_000,
   });
-  await page.getByRole("checkbox", { name: /I confirm that I have reviewed the preview/ }).check();
-  await page.getByRole("button", { name: "Confirm and Publish", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Post Published!" })).toBeVisible();
+  await page.getByRole("checkbox", { name: /I confirm that I have reviewed the preview|Tôi xác nhận/ }).check();
+  await page.getByRole("button", { name: /Confirm and Publish|Đồng ý đăng tin/ }).click();
+  await expect(page.getByRole("heading", { name: /Post Published!|Đăng tin thành công!/ })).toBeVisible();
 
   // Publish success surfaces a reassurance modal; dismiss so navigation is unblocked.
-  const gotIt = page.getByRole("button", { name: "Got it", exact: true });
+  const gotIt = page.getByRole("button", { name: /Got it|Đã hiểu/ });
   if (await gotIt.isVisible().catch(() => false)) {
     await gotIt.click();
   }
@@ -169,12 +178,15 @@ export async function assertFeedShowsMarker(page: Page, marker: string) {
   await page.goto("/feed");
   await expect(page.getByRole("heading", { name: "Public Feed" })).toBeVisible();
 
+  // Wait for the response that includes the full keyword (fill can fire partial queries).
   const filteredPostsResponse = page.waitForResponse((response) => {
-    return (
-      response.ok() &&
-      response.url().includes("/api/v1/posts") &&
-      response.url().includes("keyword=")
-    );
+    if (!response.ok() || !response.url().includes("/api/v1/posts")) return false;
+    try {
+      const url = new URL(response.url());
+      return url.searchParams.get("keyword") === marker;
+    } catch {
+      return false;
+    }
   });
   await page.getByPlaceholder("Search keywords...").fill(marker);
   await filteredPostsResponse;

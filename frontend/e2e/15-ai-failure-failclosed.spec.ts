@@ -16,13 +16,13 @@ async function openCreatePostStep2(page: Page, description: string) {
   await step1.locator("select").selectOption("wallet");
   await page.getByRole("button", { name: "Next", exact: true }).click();
 
-  const step2 = page.locator("fieldset", { has: page.getByText("Step 2: Description") });
+  const step2 = page.locator("fieldset", { has: page.getByText(/Step 2: Draft details|Step 2: Description/) });
   await step2.getByPlaceholder("Describe your item...").fill(description);
   return step2;
 }
 
 async function finishManualPublish(page: Page, description: string, location: string, privateNote: string) {
-  const step2 = page.locator("fieldset", { has: page.getByText("Step 2: Description") });
+  const step2 = page.locator("fieldset", { has: page.getByText(/Step 2: Draft details|Step 2: Description/) });
   await step2.getByPlaceholder("Describe your item...").fill(description);
   await step2.getByPlaceholder("e.g. Library 1st floor").fill(location);
   await page.getByRole("button", { name: "Next", exact: true }).click();
@@ -31,10 +31,7 @@ async function finishManualPublish(page: Page, description: string, location: st
   await step3.getByPlaceholder("Contact info, student ID, full name...").fill(privateNote);
 
   await Promise.race([
-    step3
-      .getByRole("button", { name: "Save draft", exact: true })
-      .click()
-      .catch(() => undefined),
+    page.getByTestId("preview-post-cta").click().catch(() => undefined),
     page.getByRole("heading", { name: "Public Post Preview" }).waitFor({ timeout: 15_000 }),
   ]);
 

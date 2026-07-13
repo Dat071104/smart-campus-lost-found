@@ -13,8 +13,8 @@ They are organized by severity and context.
 |-----------|--------|-----------|
 | Frontend serves production static build via nginx (non-root, port 8080) | Production-grade static serving; no Vite dev server in Compose | M3.5 resolved; nginx with SPA fallback + immutable caching |
 | Reverse proxy + local TLS available via Compose `proxy` profile (Caddy, self-signed cert, CSP) | Production build removes the need for Vite HMR CSP exceptions; `script-src 'self'` is now strict. `style-src 'unsafe-inline'` retained for legitimate inline styles. | M3.5 resolved; no `unsafe-inline`/`unsafe-eval` in `script-src` for production |
-| No persistent upload volume | Uploads lost on container recreate | Documented; production would mount a host volume |
-| Local AI depends on host Ollama | Mode 1 requires a separately running service | Mode 0 is the default; Mode 1 is demo-only |
+| Uploads are single-host Docker named volume (not object storage) | Durable across normal container recreate when entrypoint ownership path is used; **lost** on `docker compose down -v` or volume delete | G-PERSIST-01 corrected runbook; see `docs/deploy/DURABLE_UPLOADS.md` |
+| Local AI depends on host Ollama / optional hosted keys | Mode 1 or hosted assist requires explicit configuration | Mode 0 is the default; live proofs are opt-in and not the deterministic bar |
 
 ### Privacy
 
@@ -30,6 +30,7 @@ They are organized by severity and context.
 |-----------|--------|-----------|
 | Full dual-confirmation resolve/archive flow not covered by browser E2E | Browser-level proof of this path is absent | Phase 8 API/model tests cover it with 7 integration tests |
 | Playwright E2E runs against host browser, not in Docker | CI/CD would need a separate browser setup | Acceptable for local demo verification |
+| Deterministic full Playwright green requires **Mode 0** backend | Reusing compose with `USE_LOCAL_AI=true` fails Mode 0 affordance assertions or aborts preflight | `docs/runbooks/playwright-deterministic-mode0.md`; live suite is opt-in (`PW_LIVE_AI=1`) |
 | Phase 12C Playwright global setup resets DB to E2E seed | Cannot run full E2E suite and keep demo seed | Separate compose-smoke config exists for demo-seed browser tests |
 
 ### AI
@@ -38,6 +39,8 @@ They are organized by severity and context.
 |-----------|--------|-----------|
 | Mode 1 text-AI suggest affordance is capability-gated and fail-closed | AI button is hidden if `/capabilities` returns `text_ai_suggest=false` or the request fails; no AI indicator visible in Mode 0 | Capability check runs on mount; button is hidden by default (fail-closed) and shown only after explicit server confirmation |
 | AI title/rewrite/soft-PII evaluated but not runtime-approved | These features are deferred | Manual review found quality and retention blockers; documented in AI appendix |
+| Hosted vision fallback chain not live-proven as Gemini success | A temporary direct Gemini availability ping returned HTTP 503; LIVE-02B fallback was not proven | Do not claim Gemini fallback or direct availability; architectural resilience remains fail-closed |
+| Live Vietnamese-diacritics path proven once only | Not a multi-run reliability SLA | LIVE-01B opt-in evidence; re-run if claiming again |
 | Local OCR (Tesseract) is integrated for text extraction; no true pixel-vision or AI auto-redaction | Image-based item identification is OCR-only (text from typed cards/labels); no pixel-level scene understanding | Manual redaction editor available; automated mask suggestion (M2 semi-auto) is Future/R&D |
 
 ### Tests
@@ -59,5 +62,7 @@ They are organized by severity and context.
 | AI soft-PII detection | Manual review retention/blocked items (D0.6) | Deferred |
 | Automated image redaction (M2 semi-auto mask suggestion) + true pixel-vision | Out of current scope; manual redaction editor + local OCR are already integrated | Future/R&D (gated phase after M3.4) |
 | Push notifications | Out of MVP scope | Future work |
+| Durable background matching worker / continuous watch | Out of scope; H1 is one post-publish best-effort scan only | Do not claim continuous watch |
+| Server draft autosave | Out of scope; H2 is browser-local type/category/times only | Do not claim free-text local save |
 | Expiry / extension automation | Deferred until schema supports it | Future work |
 | Full dual-confirmation browser E2E | Covered by Phase 8 API tests | Future E2E candidate |

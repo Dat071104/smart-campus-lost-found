@@ -8,7 +8,9 @@
     "build": "node ./node_modules/typescript/bin/tsc -b && node ./node_modules/vite/bin/vite.js build",
     "preview": "vite preview",
     "e2e:seed": "..\\backend\\.venv\\Scripts\\python ..\\backend\\scripts\\e2e_seed.py",
-    "e2e": "node ./node_modules/@playwright/test/cli.js test"
+    "e2e": "node ./node_modules/@playwright/test/cli.js test",
+    "e2e:deterministic": "node ./node_modules/@playwright/test/cli.js test",
+    "e2e:mode0-gate": "node ./node_modules/@playwright/test/cli.js test e2e/17-mode0-strict-first-paint.spec.ts e2e/22-assistant-shell.spec.ts -g \"capability fail-closed|Mode 0 never renders\""
   },
   "dependencies": {
     "@hookform/resolvers": "^3.9.0",

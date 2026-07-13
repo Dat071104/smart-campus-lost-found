@@ -88,8 +88,8 @@ test.describe("Stage E showcase: found image → review → publish → feed", (
     await expect(step3.getByText(editedLocation)).toBeVisible();
     await expect(step3.getByText("Wallet", { exact: true })).toBeVisible();
     await expect(step3.getByPlaceholder("Contact info, student ID, full name...")).toHaveValue("");
-    // Review summary shows image confirmed (Yes, not the em dash empty marker).
-    await expect(step3.getByText("Yes", { exact: true }).first()).toBeVisible();
+    // Review summary shows image attached (not the empty / none marker).
+    await expect(step3.getByTestId("step3-review-image")).toContainText(/Attached/);
 
     await assertNoProviderLeakInBody(page);
 

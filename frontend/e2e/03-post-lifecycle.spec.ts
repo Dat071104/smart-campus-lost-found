@@ -21,7 +21,7 @@ test.describe("Draft -> preview -> publish", () => {
     await step1.locator("select").selectOption("wallet");
     await page.getByRole("button", { name: "Next", exact: true }).click();
 
-    const step2 = page.locator("fieldset", { has: page.getByText("Step 2: Description") });
+    const step2 = page.locator("fieldset", { has: page.getByText(/Step 2: Draft details|Step 2: Description/) });
     await step2.getByPlaceholder("Describe your item...").fill("E2E fake synthetic brown leather wallet.");
     await step2.getByPlaceholder("e.g. Library 1st floor").fill("E2E Library 1st floor");
     await page.getByRole("button", { name: "Next", exact: true }).click();
@@ -34,7 +34,7 @@ test.describe("Draft -> preview -> publish", () => {
     // mid-click; race the click against the next screen instead of awaiting
     // click completion, since Playwright keeps retrying against a vanished node.
     await Promise.race([
-      page.getByRole("button", { name: "Save draft", exact: true }).click().catch(() => undefined),
+      page.getByTestId("preview-post-cta").click().catch(() => undefined),
       page.getByRole("heading", { name: "Public Post Preview" }).waitFor({ timeout: 15_000 })
     ]);
 

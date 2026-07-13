@@ -7,19 +7,33 @@ manual demos and Playwright smoke checks. All data is fake and marked as demo.
 from __future__ import annotations
 
 import argparse
+import hashlib
+import io
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from uuid import UUID, uuid5
 
+from PIL import Image, ImageDraw
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.security import hash_password
 from app.db.session import SessionLocal
 from app.main import app as _app  # noqa: F401  (forces full model registry to load)
+from app.models.access_code import AccessCode, AccessCodeRedemption
 from app.models.audit_log import AuditLog
 from app.models.conversation import Conversation
-from app.models.enums import Locale, PostCategory, PostStatus, PostType, ReportReason, ReportStatus, UserRole
+from app.models.enums import (
+    ImageScope,
+    Locale,
+    PostCategory,
+    PostStatus,
+    PostType,
+    ReportReason,
+    ReportStatus,
+    UserRole,
+)
+from app.models.image import PostImage
 from app.models.match import Match
 from app.models.match_candidate import MatchCandidate
 from app.models.message import Message
@@ -27,6 +41,7 @@ from app.models.notification import Notification
 from app.models.post import Post
 from app.models.report import Report
 from app.models.user import User
+from app.services.images import save_image_bytes
 from app.services.sanitizer import build_public_preview
 
 DEMO_PASSWORD = "DemoPassword123!"
@@ -37,6 +52,15 @@ DEMO_EMAILS = {
     "third_user": "demo-third-user@example.com",
     "admin": "demo-admin@example.com",
 }
+
+# Synthetic local-only AI entitlement for seeded demo accounts.
+# Hash is stored in DB; plaintext is never returned by any product API or UI.
+# Bounded daily quota keeps governance meaningful in AI-enabled local compose.
+_DEMO_AI_ENTITLEMENT_PLAINTEXT = "DEMO-LOCAL-AI-ENTITLEMENT-NOT-FOR-UI"
+DEMO_AI_ENTITLEMENT_CODE_HASH = hashlib.sha256(
+    _DEMO_AI_ENTITLEMENT_PLAINTEXT.encode("utf-8")
+).hexdigest()
+DEMO_AI_ENTITLEMENT_DAILY_QUOTA = 40
 
 TRUNCATE_SQL = """
 TRUNCATE TABLE
@@ -187,8 +211,87 @@ def _create_post(session: Session, seed: DemoPostSeed, users: dict[str, User]) -
     return post
 
 
+def _make_synthetic_public_png(*, label: str, color: tuple[int, int, int]) -> bytes:
+    """Create a non-sensitive solid-color PNG for demo Feed thumbnails only.
+
+    Never encodes real or simulated CCCD / student-card personal data.
+    """
+    image = Image.new("RGB", (320, 200), color=color)
+    draw = ImageDraw.Draw(image)
+    draw.rectangle((12, 12, 307, 187), outline=(30, 30, 30), width=3)
+    draw.text((24, 80), f"FAKE DEMO {label}", fill=(20, 20, 20))
+    buf = io.BytesIO()
+    image.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+# Ordinary non-ID posts that should demonstrate public Feed thumbnails.
+# student_card seeds intentionally receive no public images.
+_PUBLIC_IMAGE_SEED_KEYS: dict[str, tuple[str, tuple[int, int, int]]] = {
+    "lost_wallet": ("WALLET", (210, 180, 140)),
+    "found_phone": ("PHONE", (120, 160, 210)),
+    "found_key": ("KEY", (160, 200, 150)),
+}
+
+
+def _attach_public_demo_images(session: Session, posts: dict[str, Post], users: dict[str, User]) -> None:
+    """Persist safe synthetic public images into normal compose upload storage."""
+    owner_by_seed = {seed.key: seed.owner_key for seed in POST_SEEDS}
+    for seed_key, (label, color) in _PUBLIC_IMAGE_SEED_KEYS.items():
+        post = posts[seed_key]
+        png_bytes = _make_synthetic_public_png(label=label, color=color)
+        # Stable basename under upload_dir so reseeds replace the same demo files.
+        storage_key = f"demo_public_{seed_key}.png"
+        save_image_bytes(png_bytes, storage_key)
+        session.add(
+            PostImage(
+                id=_demo_uuid(f"post_image:public:{seed_key}"),
+                owner_user_id=users[owner_by_seed[seed_key]].id,
+                post_id=post.id,
+                storage_key=storage_key,
+                original_filename=f"fake-demo-{seed_key}.png",
+                content_type="image/png",
+                size_bytes=len(png_bytes),
+                scope=ImageScope.PUBLIC,
+            )
+        )
+    session.flush()
+
+
 def reset_database(session: Session) -> None:
     session.execute(text(TRUNCATE_SQL))
+
+
+def _grant_demo_ai_entitlement(session: Session, users: dict[str, User]) -> None:
+    """Grant a bounded synthetic AI entitlement to seeded demo accounts only.
+
+    Does not weaken production governance: ordinary accounts still need a real
+    access-code redemption. Plaintext is never printed or exposed via API.
+    """
+    access_code = AccessCode(
+        id=_demo_uuid("access_code:demo_ai_entitlement"),
+        code_hash=DEMO_AI_ENTITLEMENT_CODE_HASH,
+        label="Local demo AI entitlement (synthetic)",
+        daily_call_quota=DEMO_AI_ENTITLEMENT_DAILY_QUOTA,
+        active=True,
+        expires_at=None,
+        max_redemptions=None,
+        times_redeemed=0,
+    )
+    session.add(access_code)
+    session.flush()
+
+    for key, user in users.items():
+        # Demo user accounts (including admin) can run manual AI demos locally.
+        session.add(
+            AccessCodeRedemption(
+                id=_demo_uuid(f"access_code_redemption:demo_ai:{key}"),
+                user_id=user.id,
+                access_code_id=access_code.id,
+            )
+        )
+        access_code.times_redeemed += 1
+    session.flush()
 
 
 def seed_demo(session: Session) -> None:
@@ -199,7 +302,14 @@ def seed_demo(session: Session) -> None:
         "admin": _create_user(session, email=DEMO_EMAILS["admin"], role=UserRole.ADMIN, locale=Locale.EN),
     }
 
+    # Entitled local demo accounts so AI-enabled compose/manual demos are truthful.
+    _grant_demo_ai_entitlement(session, users)
+
     posts = {seed.key: _create_post(session, seed, users) for seed in POST_SEEDS}
+
+    # Ordinary non-ID posts get public thumbnails for Feed/detail demos.
+    # student_card seeds intentionally have no public images.
+    _attach_public_demo_images(session, posts, users)
 
     candidate = MatchCandidate(
         id=_demo_uuid("match_candidate:lost_student_card:found_student_card"),

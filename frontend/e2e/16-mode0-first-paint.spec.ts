@@ -39,7 +39,7 @@ test.describe("Phase T6 Mode 0 first-paint pragmatic proof", () => {
     await step1.locator("select").selectOption("wallet");
     await page.getByRole("button", { name: "Next", exact: true }).click();
 
-    const step2 = page.locator("fieldset", { has: page.getByText("Step 2: Description") });
+    const step2 = page.locator("fieldset", { has: page.getByText(/Step 2: Draft details|Step 2: Description/) });
     await expect(step2.getByText("AI suggested — please check")).toHaveCount(0);
     await expect(step2.getByText("Could not get a suggestion right now. You can still fill the form manually.")).toHaveCount(0);
 
@@ -55,10 +55,7 @@ test.describe("Phase T6 Mode 0 first-paint pragmatic proof", () => {
       .fill("E2E fake private note, receipt number 4455");
 
     await Promise.race([
-      step3
-        .getByRole("button", { name: "Save draft", exact: true })
-        .click()
-        .catch(() => undefined),
+      page.getByTestId("preview-post-cta").click().catch(() => undefined),
       page.getByRole("heading", { name: "Public Post Preview" }).waitFor({ timeout: 15_000 }),
     ]);
 

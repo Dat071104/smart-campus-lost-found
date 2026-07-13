@@ -10,7 +10,7 @@ test.describe("Auth smoke", () => {
 
     await page.goto("/register");
     await page.getByLabel("Campus email").fill(email);
-    await page.getByLabel("Password").fill("Password123!");
+    await page.getByLabel("Password", { exact: true }).fill("Password123!");
     await page.getByRole("button", { name: "Register", exact: true }).click();
 
     await page.waitForURL("**/profile");
@@ -22,18 +22,32 @@ test.describe("Auth smoke", () => {
 
     await page.goto("/register");
     await page.getByLabel("Campus email").fill(email);
-    await page.getByLabel("Password").fill("Password123!");
+    await page.getByLabel("Password", { exact: true }).fill("Password123!");
     await page.getByRole("button", { name: "Register", exact: true }).click();
     await page.waitForURL("**/profile");
 
     await page.evaluate(() => window.localStorage.removeItem("campus-lost-found.token"));
     await page.goto("/login");
     await page.getByLabel("Campus email").fill(email);
-    await page.getByLabel("Password").fill("Password123!");
+    await page.getByLabel("Password", { exact: true }).fill("Password123!");
     await page.getByRole("button", { name: "Login", exact: true }).click();
 
     await page.waitForURL("**/profile");
     await expect(page.getByText(email)).toBeVisible();
+  });
+
+  test("password visibility toggle preserves the entered password", async ({ page }) => {
+    await page.goto("/login");
+    const password = page.getByLabel("Password", { exact: true });
+    await password.fill("Password123!");
+
+    await expect(password).toHaveAttribute("type", "password");
+    await page.getByRole("button", { name: "Show password" }).click();
+    await expect(password).toHaveAttribute("type", "text");
+    await expect(password).toHaveValue("Password123!");
+
+    await page.getByRole("button", { name: "Hide password" }).click();
+    await expect(password).toHaveAttribute("type", "password");
   });
 
   test("login with wrong password shows an error and does not authenticate", async ({ page }) => {
@@ -41,14 +55,14 @@ test.describe("Auth smoke", () => {
 
     await page.goto("/register");
     await page.getByLabel("Campus email").fill(email);
-    await page.getByLabel("Password").fill("Password123!");
+    await page.getByLabel("Password", { exact: true }).fill("Password123!");
     await page.getByRole("button", { name: "Register", exact: true }).click();
     await page.waitForURL("**/profile");
     await page.evaluate(() => window.localStorage.removeItem("campus-lost-found.token"));
 
     await page.goto("/login");
     await page.getByLabel("Campus email").fill(email);
-    await page.getByLabel("Password").fill("WrongPassword123!");
+    await page.getByLabel("Password", { exact: true }).fill("WrongPassword123!");
     await page.getByRole("button", { name: "Login", exact: true }).click();
 
     await expect(page.getByText("Email or password is not correct.")).toBeVisible();

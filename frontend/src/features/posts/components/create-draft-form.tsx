@@ -15,9 +15,14 @@ import {
   suggestFromImage,
   suggestFromText,
   uploadPostImage,
+  uploadServerRedactedStudentCardImage,
 } from "../api/posts-api";
 import { MatchAlertModal } from "../../../components/match-alert-modal";
-import { ImageRedactionEditor } from "./image-redaction-editor";
+import {
+  ImageRedactionEditor,
+  type NormalizedRedactionRect,
+  type RedactionConfirmMeta,
+} from "./image-redaction-editor";
 import type {
   DraftCreateRequest,
   DraftPreviewResponse,
@@ -41,6 +46,10 @@ import {
   type DraftResumeRecord,
   type SafeDraftFields,
 } from "../utils/draft-local-resume";
+import {
+  mergeUnifiedSmartDraft,
+  type LockedDraftFields,
+} from "../utils/unified-smart-draft";
 
 const postTypes: PostType[] = ["lost", "found"];
 
@@ -89,7 +98,7 @@ type AiUiState = "idle" | "loading" | "suggested" | "empty" | "error";
 type AssistantIntent = "match" | "lost" | "found" | null;
 
 export function CreateDraftForm() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { token, currentUser } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const [step, setStep] = useState(1);
@@ -101,6 +110,23 @@ export function CreateDraftForm() {
   const [isPublishing, setIsPublishing] = useState(false);
   const [publishedPost, setPublishedPost] = useState(false);
   const [selectedImage, setSelectedImage] = useState<File | null>(null);
+  /** True when the confirmed file came from a drawn-redaction path (client-side only). */
+  const [imageUsedRedaction, setImageUsedRedaction] = useState(false);
+  /** Source bytes for server-side student-card redaction (original, not client burn). */
+  const [imageSourceFile, setImageSourceFile] = useState<File | null>(null);
+  /** Normalized rectangles for the dedicated server-redacted student-card path. */
+  const [imageRedactionRects, setImageRedactionRects] = useState<
+    NormalizedRedactionRect[]
+  >([]);
+  /**
+   * Truthful image pipeline status:
+   * none | local (client confirmed, not uploaded) | uploading | ready | error
+   */
+  const [imagePipelineStatus, setImagePipelineStatus] = useState<
+    "none" | "local" | "uploading" | "ready" | "error"
+  >("none");
+  /** Bounce Step 3 submit back to Draft Details when category is missing. */
+  const [categoryStepError, setCategoryStepError] = useState(false);
   const [textAiState, setTextAiState] = useState<AiUiState>("idle");
   // Fail closed: keep the affordance hidden until capabilities explicitly say
   // text AI is available for this authenticated session.
@@ -130,13 +156,24 @@ export function CreateDraftForm() {
   const [matchNeedCategory, setMatchNeedCategory] = useState(false);
   const [pendingMatchMapped, setPendingMatchMapped] = useState<ApplySuggestionResult | null>(null);
   const [pendingMatchDescription, setPendingMatchDescription] = useState<string>("");
-
+  // Smart Draft: user-locked fields (manual edits never overwritten by a later suggestion).
+  const [lockedFields, setLockedFields] = useState<LockedDraftFields>({});
+  // Compact photo chooser inside Smart Draft (camera icon → Take / Upload / Cancel).
+  const [photoChooserOpen, setPhotoChooserOpen] = useState(false);
+  const [smartDraftShowEditor, setSmartDraftShowEditor] = useState(false);
+  const [smartDraftAutoWebcam, setSmartDraftAutoWebcam] = useState(false);
+  const [timeAssumptionNote, setTimeAssumptionNote] = useState(false);
+  const [preparedStatus, setPreparedStatus] = useState(false);
+  /** AI returned broad `other` — user must confirm category before Step 3. */
+  const [categoryNeedsConfirmation, setCategoryNeedsConfirmation] = useState(false);
+  const [categoryConfirmError, setCategoryConfirmError] = useState(false);
   const {
     register,
     handleSubmit,
     watch,
     trigger,
     setValue,
+    getValues,
     formState: { errors, isSubmitting },
   } = useForm<DraftFormValues>({
     resolver: zodResolver(draftSchema),
@@ -270,6 +307,16 @@ export function CreateDraftForm() {
     if (code === "unsupported_image_type") return t("images.invalidType");
     if (code === "image_too_large") return t("images.tooLarge");
     if (code === "authentication_required") return t("auth.errors.authentication_required");
+    if (code === "redaction_rectangles_required") {
+      return t("createPost.step3.imageRedactionRequired");
+    }
+    if (
+      code === "redaction_rectangles_invalid" ||
+      code === "redaction_derivative_failed" ||
+      code === "server_redaction_category_required"
+    ) {
+      return t("createPost.step3.imageDerivativeFailed");
+    }
     return t("images.uploadError");
   };
 
@@ -277,6 +324,35 @@ export function CreateDraftForm() {
     setAssistantHint(null);
     setMissingFields([]);
     setDatetimeSkipNote(false);
+    setTimeAssumptionNote(false);
+    setPreparedStatus(false);
+    setCategoryNeedsConfirmation(false);
+    setCategoryConfirmError(false);
+  };
+
+  const confirmCategoryChoice = () => {
+    setCategoryNeedsConfirmation(false);
+    setCategoryConfirmError(false);
+    markFieldLocked("category");
+  };
+
+  const markFieldLocked = (field: keyof LockedDraftFields) => {
+    setLockedFields((prev) => ({ ...prev, [field]: true }));
+  };
+
+  /**
+   * Only lock after a suggestion has been applied (or while re-preparing).
+   * Selecting a provisional category to enter step 2 must not block Vision/Text fill.
+   */
+  const markFieldLockedAfterSuggestion = (field: keyof LockedDraftFields) => {
+    if (
+      preparedStatus ||
+      assistantState === "suggested" ||
+      textAiState === "suggested" ||
+      visionAiState === "suggested"
+    ) {
+      markFieldLocked(field);
+    }
   };
 
   const clearMatchPreview = () => {
@@ -290,27 +366,37 @@ export function CreateDraftForm() {
   /**
    * Apply Stage B expanded suggestion fields into the draft form.
    * Never writes private_identifying_info. Never surfaces provider names/raw reasons.
+   * When `respectLocks` is true, manually edited fields are left untouched.
    */
-  const applySuggestionToForm = (source: SuggestionApplyInput | ApplySuggestionResult) => {
+  const applySuggestionToForm = (
+    source: SuggestionApplyInput | ApplySuggestionResult,
+    options?: { respectLocks?: boolean; allowEventTimeEnd?: boolean },
+  ) => {
     const mapped =
       "applied" in source && Array.isArray(source.applied)
         ? (source as ApplySuggestionResult)
         : mapSuggestionToFormValues(source as SuggestionApplyInput);
     const opts = { shouldValidate: true, shouldDirty: true } as const;
+    const respectLocks = options?.respectLocks === true;
+    const allowEventTimeEnd = options?.allowEventTimeEnd !== false;
 
-    if (mapped.category) {
+    if (mapped.category && !(respectLocks && lockedFields.category)) {
       setValue("category", mapped.category, opts);
     }
-    if (mapped.description !== undefined) {
+    if (mapped.description !== undefined && !(respectLocks && lockedFields.description)) {
       setValue("description", mapped.description, opts);
     }
-    if (mapped.location_text !== undefined) {
+    if (mapped.location_text !== undefined && !(respectLocks && lockedFields.location_text)) {
       setValue("location_text", mapped.location_text, opts);
     }
-    if (mapped.event_time_start !== undefined) {
+    if (mapped.event_time_start !== undefined && !(respectLocks && lockedFields.event_time_start)) {
       setValue("event_time_start", mapped.event_time_start, opts);
     }
-    if (mapped.event_time_end !== undefined) {
+    if (
+      allowEventTimeEnd &&
+      mapped.event_time_end !== undefined &&
+      !(respectLocks && lockedFields.event_time_end)
+    ) {
       setValue("event_time_end", mapped.event_time_end, opts);
     }
 
@@ -320,16 +406,35 @@ export function CreateDraftForm() {
     return mapped;
   };
 
-  const handleRedactedFile = (file: File) => {
+  const handleRedactedFile = (file: File, meta?: RedactionConfirmMeta) => {
     setServerError(null);
     setSelectedImage(file);
+    setImageUsedRedaction(Boolean(meta?.usedRedaction));
+    setImageSourceFile(meta?.sourceFile ?? file);
+    setImageRedactionRects(meta?.rectangles ?? []);
+    setImagePipelineStatus("local");
     setVisionAiState("idle");
+    setSmartDraftAutoWebcam(false);
+    setPhotoChooserOpen(false);
   };
 
   const handleRemoveImage = () => {
     setSelectedImage(null);
+    setImageUsedRedaction(false);
+    setImageSourceFile(null);
+    setImageRedactionRects([]);
+    setImagePipelineStatus("none");
     setVisionAiState("idle");
+    setSmartDraftAutoWebcam(false);
   };
+
+  const isStudentCardCategory = formValues.category === "student_card";
+  const studentCardPrivacyWarning = isStudentCardCategory
+    ? {
+        title: t("createPost.step3.studentCardPrivacyTitle"),
+        body: t("createPost.step3.studentCardPrivacyBody"),
+      }
+    : null;
 
   const handleSelectIntent = (intent: AssistantIntent) => {
     if (!intent) return;
@@ -337,10 +442,14 @@ export function CreateDraftForm() {
     setAssistantState("idle");
     clearGuidance();
     clearMatchPreview();
+    setPhotoChooserOpen(false);
+    setSmartDraftShowEditor(intent === "lost" || intent === "found");
+    setSmartDraftAutoWebcam(false);
     if (intent === "match") {
       // Default orientation: user lost an item → search found posts.
       setMatchOrientation("lost");
       setValue("post_type", "lost", { shouldValidate: true, shouldDirty: true });
+      setSmartDraftShowEditor(false);
       return;
     }
     setValue("post_type", intent, { shouldValidate: true, shouldDirty: true });
@@ -377,17 +486,18 @@ export function CreateDraftForm() {
   };
 
   const handleAssistantSubmit = async () => {
-    if (!token || !aiAvailable) return;
+    if (!token) return;
     const description = assistantText.trim();
-    if (!description) {
-      setAssistantState("empty");
-      return;
-    }
-    setAssistantState("loading");
-    clearGuidance();
 
-    // Stage D match-first: extract public hints, then deterministic preview (no draft yet).
+    // Stage D match-first: text-only extract → deterministic preview (unchanged contract).
     if (assistantIntent === "match") {
+      if (!aiAvailable) return;
+      if (!description) {
+        setAssistantState("empty");
+        return;
+      }
+      setAssistantState("loading");
+      clearGuidance();
       clearMatchPreview();
       try {
         const result = await suggestFromText(description, token);
@@ -410,7 +520,6 @@ export function CreateDraftForm() {
         setDatetimeSkipNote(mapped.skippedDatetime.length > 0);
 
         if (!mapped.category) {
-          // Honest: without category hard-filter cannot run a truthful search.
           setMatchNeedCategory(true);
           setMatchPreviewItems([]);
           setMatchPreviewRan(true);
@@ -439,26 +548,112 @@ export function CreateDraftForm() {
       return;
     }
 
+    // Unified Smart Draft (lost/found): optional image + note → one CTA → merge → Review.
+    if (assistantIntent !== "lost" && assistantIntent !== "found") return;
+
+    const canText = aiAvailable;
+    const canVision = visionAvailable && Boolean(selectedImage);
+    if (!canText && !canVision) {
+      // Mode 0 / no usable AI path: keep manual form fully usable; no network call.
+      setAssistantState("empty");
+      return;
+    }
+    if (!description && !selectedImage) {
+      setAssistantState("empty");
+      return;
+    }
+
+    setAssistantState("loading");
+    clearGuidance();
+
     try {
-      const result = await suggestFromText(description, token);
-      if (result.source === "disabled") {
-        setAiAvailable(false);
-        setAssistantState("idle");
-        setAssistantOpen(false);
+      let visionPayload: SuggestionApplyInput | null = null;
+      let textPayload: SuggestionApplyInput | null = null;
+      let visionFailed = false;
+      let textFailed = false;
+
+      // Cost/privacy: Vision only after this explicit CTA, and only with the selected/redacted file.
+      if (canVision && selectedImage) {
+        try {
+          const result = await suggestFromImage(selectedImage, token);
+          if (result.source === "disabled") {
+            setVisionAvailable(false);
+          } else if (!result.ok) {
+            visionFailed = true;
+          } else {
+            visionPayload = result;
+          }
+        } catch {
+          visionFailed = true;
+        }
+      }
+
+      if (canText && description) {
+        try {
+          const result = await suggestFromText(description, token);
+          if (result.source === "disabled") {
+            setAiAvailable(false);
+          } else if (!result.ok) {
+            textFailed = true;
+          } else {
+            textPayload = result;
+          }
+        } catch {
+          textFailed = true;
+        }
+      }
+
+      if (!visionPayload && !textPayload) {
+        // Fail closed: remain on Step 1; keep note/image intact; no private mutation.
+        setAssistantState(visionFailed || textFailed ? "error" : "empty");
         return;
       }
-      if (!result.ok) {
-        setAssistantState("error");
-        return;
+
+      const current = getValues();
+      const smartDraftLocale = i18n.resolvedLanguage === "en" ? "en" : "vi";
+      const merged = mergeUnifiedSmartDraft({
+        postType: assistantIntent,
+        note: description,
+        current: {
+          category: current.category,
+          description: current.description,
+          location_text: current.location_text,
+          event_time_start: current.event_time_start,
+          event_time_end: current.event_time_end,
+        },
+        locked: lockedFields,
+        vision: visionPayload,
+        text: textPayload,
+        locale: smartDraftLocale,
+      });
+
+      // Smart Draft never writes event_time_end from a single timestamp.
+      applySuggestionToForm(merged.mapped, { respectLocks: true, allowEventTimeEnd: false });
+      // Ensure end stays blank unless the user already locked/set it manually.
+      if (!lockedFields.event_time_end) {
+        setValue("event_time_end", "", { shouldValidate: true, shouldDirty: true });
       }
-      applySuggestionToForm(result);
-      // Keep the free-text description visible if the model only filled category/location/time.
-      if (!result.description?.trim() && description) {
-        setValue("description", description, { shouldValidate: true, shouldDirty: true });
-      }
+
+      setTimeAssumptionNote(merged.timeAssumptionUsed);
+      setPreparedStatus(merged.status === "prepared" || merged.status === "partial");
+      setCategoryNeedsConfirmation(merged.needsCategoryConfirmation);
+      setCategoryConfirmError(false);
       setAssistantState("suggested");
-      setTextAiState("suggested");
-      setStep(2);
+      setTextAiState(textPayload ? "suggested" : textAiState);
+      setVisionAiState(visionPayload ? "suggested" : visionAiState);
+
+      if (merged.canAutoAdvanceToReview) {
+        // Advance to Step 3 Review only — never publish.
+        setStep(3);
+      } else {
+        // Always land on Draft Details (Step 2) after a usable AI result, including `other`.
+        setStep(2);
+        if (merged.categoryMissing && !merged.mapped.missingFields.includes("category")) {
+          setMissingFields((prev) =>
+            prev.includes("category") ? prev : [...prev, "category"],
+          );
+        }
+      }
     } catch {
       setAssistantState("error");
     }
@@ -485,7 +680,7 @@ export function CreateDraftForm() {
         setTextAiState("error");
         return;
       }
-      applySuggestionToForm(result);
+      applySuggestionToForm(result, { respectLocks: true, allowEventTimeEnd: true });
       setTextAiState("suggested");
       setAssistantState("suggested");
     } catch {
@@ -509,7 +704,7 @@ export function CreateDraftForm() {
         setVisionAiState("error");
         return;
       }
-      applySuggestionToForm(result);
+      applySuggestionToForm(result, { respectLocks: true, allowEventTimeEnd: true });
       setVisionAiState("suggested");
       setAssistantState("suggested");
     } catch {
@@ -667,11 +862,31 @@ export function CreateDraftForm() {
     if (step === 1) {
       const valid = await trigger(["post_type", "category"]);
       if (!valid) return;
+      setCategoryStepError(false);
       setStep(2);
       return;
     }
 
     if (step === 2) {
+      // AI `other` must be explicitly confirmed before Review.
+      if (categoryNeedsConfirmation) {
+        setCategoryConfirmError(true);
+        return;
+      }
+      const valid = await trigger(["post_type", "category"]);
+      const categoryValue = getValues("category");
+      if (!valid || !categoryValue) {
+        setCategoryStepError(true);
+        return;
+      }
+      const description = (getValues("description") ?? "").trim();
+      if (!description) {
+        setMissingFields((prev) =>
+          prev.includes("description") ? prev : [...prev, "description"],
+        );
+        return;
+      }
+      setCategoryStepError(false);
       setStep(3);
     }
   };
@@ -682,6 +897,14 @@ export function CreateDraftForm() {
 
   const onSubmit = async (data: DraftFormValues) => {
     setServerError(null);
+
+    // Never silently proceed from Step 3 without a category — bounce to Draft Details.
+    if (!data.category) {
+      setCategoryStepError(true);
+      setStep(2);
+      return;
+    }
+    setCategoryStepError(false);
 
     const payload: DraftCreateRequest = {
       post_type: data.post_type,
@@ -696,17 +919,59 @@ export function CreateDraftForm() {
     try {
       const draft = await createDraft(payload, token);
       if (selectedImage) {
-        await uploadPostImage(draft.id, selectedImage, "public", token);
+        setImagePipelineStatus("uploading");
+        if (data.category === "student_card") {
+          // Server-verifiable public derivative only. Client rectangles are not proof.
+          if (!imageSourceFile || imageRedactionRects.length === 0) {
+            setImagePipelineStatus("error");
+            setServerError(t("createPost.step3.imageRedactionRequired"));
+            return;
+          }
+          const redacted = await uploadServerRedactedStudentCardImage(
+            draft.id,
+            imageSourceFile,
+            imageRedactionRects,
+            token,
+          );
+          if (!redacted.server_redaction_applied || redacted.scope !== "public") {
+            setImagePipelineStatus("error");
+            setServerError(t("createPost.step3.imageDerivativeFailed"));
+            return;
+          }
+        } else {
+          // Ordinary items: public-scope generic upload after client confirm.
+          const uploaded = await uploadPostImage(
+            draft.id,
+            selectedImage,
+            "public",
+            token,
+          );
+          if (uploaded.scope !== "public") {
+            setImagePipelineStatus("error");
+            setServerError(t("createPost.step3.imageUploadRetry"));
+            return;
+          }
+        }
+        setImagePipelineStatus("ready");
       }
       const preview = await generatePreview(draft.id, token);
       setPreviewData(preview);
       setPreviewToken(preview.preview_token);
     } catch (error) {
       const code = (error as { error_code?: string } | null)?.error_code;
-      if (code === "unsupported_image_type" || code === "image_too_large") {
+      if (
+        code === "unsupported_image_type" ||
+        code === "image_too_large" ||
+        code === "redaction_rectangles_required" ||
+        code === "redaction_rectangles_invalid" ||
+        code === "redaction_derivative_failed" ||
+        code === "server_redaction_category_required"
+      ) {
+        setImagePipelineStatus(selectedImage ? "error" : "none");
         setServerError(getImageUploadErrorMessage(error));
         return;
       }
+      setImagePipelineStatus(selectedImage ? "error" : imagePipelineStatus);
       setServerError(getAuthMessageKey(error, "errors.request_failed"));
     }
   };
@@ -780,7 +1045,17 @@ export function CreateDraftForm() {
             <button
               type="button"
               data-testid="ai-assistant-launcher"
-              onClick={() => setAssistantOpen((open) => !open)}
+              onClick={() => {
+                setAssistantOpen((open) => {
+                  const next = !open;
+                  if (!next) {
+                    // Closing Smart Draft must not leave camera chooser state hanging.
+                    setPhotoChooserOpen(false);
+                    setSmartDraftAutoWebcam(false);
+                  }
+                  return next;
+                });
+              }}
               className="shrink-0 rounded-full border border-accent/40 bg-white px-3 py-1.5 text-xs font-semibold text-accent transition-colors hover:bg-accent/10"
             >
               {assistantOpen ? t("createPost.assistant.close") : t("createPost.assistant.open")}
@@ -884,10 +1159,132 @@ export function CreateDraftForm() {
                 </div>
               )}
 
-              {assistantIntent && aiAvailable && (
+              {/* Camera-first photo entry for Lost/Found Smart Draft — no auto getUserMedia. */}
+              {(assistantIntent === "lost" || assistantIntent === "found") && (
+                <div className="space-y-2 rounded-xl border border-line bg-white/80 p-3" data-testid="smart-draft-photo">
+                  <p className="text-xs font-medium text-ink/80">{t("createPost.assistant.photoLabel")}</p>
+                  <div className="relative flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      data-testid="smart-draft-camera-icon"
+                      aria-label={t("createPost.assistant.cameraIconAria")}
+                      aria-expanded={photoChooserOpen}
+                      onClick={() => setPhotoChooserOpen((open) => !open)}
+                      className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-accent/40 bg-white text-lg text-accent shadow-sm transition-colors hover:bg-accent/10"
+                    >
+                      📷
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="smart-draft-upload-cta"
+                      onClick={() => {
+                        setPhotoChooserOpen(false);
+                        setSmartDraftShowEditor(true);
+                        setSmartDraftAutoWebcam(false);
+                        // Defer click so the file input is mounted when the editor opens.
+                        window.setTimeout(() => {
+                          const input = document.querySelector<HTMLInputElement>(
+                            '[data-testid="smart-draft-photo"] input[type="file"]',
+                          );
+                          input?.click();
+                        }, 0);
+                      }}
+                      className="rounded-full border border-line bg-white px-3 py-2 text-xs font-semibold text-ink transition-colors hover:border-accent/40"
+                    >
+                      {t("createPost.assistant.uploadPhoto")}
+                    </button>
+                    {selectedImage && (
+                      <span className="text-[11px] text-green-700" data-testid="smart-draft-photo-ready">
+                        {t("createPost.assistant.photoReady")}
+                      </span>
+                    )}
+
+                    {photoChooserOpen && (
+                      <div
+                        className="absolute left-0 top-12 z-20 w-56 rounded-xl border border-line bg-white p-2 shadow-lg"
+                        role="menu"
+                        data-testid="smart-draft-photo-chooser"
+                      >
+                        <button
+                          type="button"
+                          role="menuitem"
+                          data-testid="smart-draft-take-photo"
+                          className="block w-full rounded-lg px-3 py-2 text-left text-xs font-medium text-ink hover:bg-accentSoft"
+                          onClick={() => {
+                            setPhotoChooserOpen(false);
+                            setSmartDraftShowEditor(true);
+                            setSmartDraftAutoWebcam(true);
+                          }}
+                        >
+                          {t("createPost.assistant.takePhoto")}
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          data-testid="smart-draft-chooser-upload"
+                          className="block w-full rounded-lg px-3 py-2 text-left text-xs font-medium text-ink hover:bg-accentSoft"
+                          onClick={() => {
+                            setPhotoChooserOpen(false);
+                            setSmartDraftShowEditor(true);
+                            setSmartDraftAutoWebcam(false);
+                            window.setTimeout(() => {
+                              const input = document.querySelector<HTMLInputElement>(
+                                '[data-testid="smart-draft-photo"] input[type="file"]',
+                              );
+                              input?.click();
+                            }, 0);
+                          }}
+                        >
+                          {t("createPost.assistant.uploadPhoto")}
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          data-testid="smart-draft-chooser-cancel"
+                          className="block w-full rounded-lg px-3 py-2 text-left text-xs font-medium text-ink/60 hover:bg-slate-50"
+                          onClick={() => {
+                            setPhotoChooserOpen(false);
+                            setSmartDraftAutoWebcam(false);
+                          }}
+                        >
+                          {t("createPost.assistant.chooserCancel")}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Host redaction only while still on step 1 so step 2 does not double-mount camera UI. */}
+                  {step === 1 && (smartDraftShowEditor || selectedImage || smartDraftAutoWebcam) && (
+                    <div data-testid="smart-draft-redaction-host">
+                      <ImageRedactionEditor
+                        // Stable key while editing so clearing autoStartWebcam does not remount
+                        // and wipe permission-denied / preview state mid-flow.
+                        key={
+                          selectedImage
+                            ? `img-${selectedImage.name}-${selectedImage.size}`
+                            : "smart-draft-editor"
+                        }
+                        onRedactedFile={handleRedactedFile}
+                        onCancel={handleRemoveImage}
+                        initialImage={selectedImage}
+                        autoStartWebcam={smartDraftAutoWebcam}
+                        onAutoStartWebcamHandled={() => setSmartDraftAutoWebcam(false)}
+                        requireRedaction={isStudentCardCategory}
+                        privacyWarning={studentCardPrivacyWarning}
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Lost/Found Smart Draft: note + single CTA. Match keeps text path. */}
+              {assistantIntent &&
+                (assistantIntent === "match" ? aiAvailable : aiAvailable || visionAvailable) && (
                 <div className="space-y-2">
                   <label className="block text-xs font-medium text-ink/80" htmlFor="ai-assistant-input">
-                    {t("createPost.assistant.inputLabel")}
+                    {assistantIntent === "match"
+                      ? t("createPost.assistant.inputLabel")
+                      : t("createPost.assistant.noteLabel")}
                   </label>
                   <textarea
                     id="ai-assistant-input"
@@ -906,6 +1303,7 @@ export function CreateDraftForm() {
                       }
                     }}
                   />
+
                   <button
                     type="button"
                     data-testid="ai-assistant-submit"
@@ -934,7 +1332,13 @@ export function CreateDraftForm() {
                 </div>
               )}
 
-              {assistantIntent && !aiAvailable && (
+              {assistantIntent &&
+                assistantIntent !== "match" &&
+                !aiAvailable &&
+                !visionAvailable && (
+                <p className="text-xs text-ink/50">{t("createPost.assistant.textUnavailable")}</p>
+              )}
+              {assistantIntent === "match" && !aiAvailable && (
                 <p className="text-xs text-ink/50">{t("createPost.assistant.textUnavailable")}</p>
               )}
 
@@ -1091,11 +1495,29 @@ export function CreateDraftForm() {
             </div>
           )}
 
-          {(assistantHint || missingFields.length > 0 || datetimeSkipNote || (assistantState === "suggested" && assistantIntent !== "match")) && (
-            <div className="mt-3 space-y-1.5 rounded-xl border border-accent/20 bg-white/80 p-3">
+          {(assistantHint ||
+            missingFields.length > 0 ||
+            datetimeSkipNote ||
+            timeAssumptionNote ||
+            preparedStatus ||
+            (assistantState === "suggested" && assistantIntent !== "match")) && (
+            <div
+              className="mt-3 space-y-1.5 rounded-xl border border-accent/20 bg-white/80 p-3"
+              aria-live="polite"
+            >
               {assistantState === "suggested" && assistantIntent !== "match" && (
                 <p className="text-xs font-medium text-accent" data-testid="ai-assistant-badge">
-                  {t("createPost.assistant.badge")}
+                  {preparedStatus
+                    ? t("createPost.assistant.preparedBadge")
+                    : t("createPost.assistant.badge")}
+                </p>
+              )}
+              {categoryNeedsConfirmation && (
+                <p
+                  className="text-xs font-semibold text-amber-800"
+                  data-testid="category-needs-confirmation"
+                >
+                  {t("createPost.assistant.categoryNeedsConfirmation")}
                 </p>
               )}
               {assistantHint && (
@@ -1120,6 +1542,11 @@ export function CreateDraftForm() {
               {datetimeSkipNote && (
                 <p className="text-[11px] text-amber-700" data-testid="ai-assistant-datetime-skip">
                   {t("createPost.assistant.datetimeSkipNote")}
+                </p>
+              )}
+              {timeAssumptionNote && (
+                <p className="text-[11px] text-amber-700" data-testid="smart-draft-time-assumption">
+                  {t("createPost.assistant.timeAssumptionNote")}
                 </p>
               )}
             </div>
@@ -1165,7 +1592,12 @@ export function CreateDraftForm() {
 
             <div>
               <label className="mb-1.5 block text-sm font-medium">{t("createPost.step1.category")}</label>
-              <select className="w-full rounded-xl border border-line bg-white p-3 text-sm" {...register("category")}>
+              <select
+                className="w-full rounded-xl border border-line bg-white p-3 text-sm"
+                {...register("category", {
+                  onChange: () => markFieldLockedAfterSuggestion("category"),
+                })}
+              >
                 <option value="">--</option>
                 {categories.map((category) => (
                   <option key={category} value={category}>
@@ -1181,16 +1613,109 @@ export function CreateDraftForm() {
         )}
 
         {step === 2 && (
-          <fieldset className="space-y-4 rounded-2xl border border-line bg-panel p-4">
+          <fieldset
+            className="space-y-4 rounded-2xl border border-line bg-panel p-4"
+            data-testid="draft-details-step"
+          >
             <legend className="text-sm font-semibold text-accent">{t("createPost.step2.label")}</legend>
+
+            {(preparedStatus || assistantState === "suggested") && (
+              <p
+                className="rounded-xl border border-accent/20 bg-accentSoft/50 px-3 py-2 text-xs font-medium text-accent"
+                data-testid="draft-details-badge"
+              >
+                {t("createPost.assistant.draftDetailsBadge")}
+              </p>
+            )}
+
+            {categoryNeedsConfirmation && (
+              <div
+                className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2"
+                data-testid="category-needs-confirmation-panel"
+              >
+                <span className="text-xs font-semibold text-amber-900">
+                  {t("createPost.assistant.categoryNeedsConfirmation")}
+                </span>
+                <button
+                  type="button"
+                  data-testid="confirm-category-button"
+                  onClick={confirmCategoryChoice}
+                  className="rounded-full border border-amber-400 bg-white px-3 py-1 text-[11px] font-semibold text-amber-900"
+                >
+                  {t("createPost.assistant.confirmCategory")}
+                </button>
+              </div>
+            )}
+            {categoryConfirmError && (
+              <p className="text-xs text-red-600" data-testid="category-confirm-required" role="alert">
+                {t("createPost.assistant.categoryConfirmRequired")}
+              </p>
+            )}
+
+            <div>
+              <label className="mb-1.5 block text-sm font-medium">{t("createPost.step1.postType")}</label>
+              <div className="grid grid-cols-2 gap-2">
+                {postTypes.map((postType) => (
+                  <label
+                    key={postType}
+                    className={`flex cursor-pointer items-center justify-center rounded-xl border p-3 text-sm font-medium transition-colors ${
+                      formValues.post_type === postType
+                        ? "border-accent bg-accentSoft font-semibold text-ink"
+                        : "border-line bg-white text-ink/70"
+                    }`}
+                  >
+                    <input type="radio" value={postType} className="sr-only" {...register("post_type")} />
+                    {t(`createPost.step1.${postType}`)}
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-sm font-medium">{t("createPost.step1.category")}</label>
+              <select
+                data-testid="draft-details-category"
+                className="w-full rounded-xl border border-line bg-white p-3 text-sm"
+                {...register("category", {
+                  onChange: () => {
+                    // Any explicit category edit clears the AI-other confirmation gate.
+                    markFieldLocked("category");
+                    setCategoryNeedsConfirmation(false);
+                    setCategoryConfirmError(false);
+                    setCategoryStepError(false);
+                  },
+                })}
+              >
+                <option value="">--</option>
+                {categories.map((category) => (
+                  <option key={category} value={category}>
+                    {t(`createPost.step1.categories.${category}`)}
+                  </option>
+                ))}
+              </select>
+              {errors.category && (
+                <p className="mt-1 text-xs text-red-600">{t("createPost.validation.categoryRequired")}</p>
+              )}
+              {categoryStepError && !errors.category && (
+                <p
+                  className="mt-1 text-xs text-red-600"
+                  data-testid="category-required-step-error"
+                  role="alert"
+                >
+                  {t("createPost.validation.categoryRequired")}
+                </p>
+              )}
+            </div>
 
             <div>
               <label className="mb-1.5 block text-sm font-medium">{t("createPost.step2.description")}</label>
               <textarea
+                data-testid="draft-details-description"
                 className="min-h-[100px] w-full rounded-xl border border-line bg-white p-3 text-sm"
                 placeholder={t("createPost.step2.descriptionPlaceholder")}
                 {...register("description", {
                   onChange: () => {
+                    markFieldLockedAfterSuggestion("description");
                     if (textAiState === "suggested" || textAiState === "empty" || textAiState === "error") {
                       setTextAiState("idle");
                     }
@@ -1226,27 +1751,45 @@ export function CreateDraftForm() {
               <label className="mb-1.5 block text-sm font-medium">{t("createPost.step2.location")}</label>
               <input
                 type="text"
+                data-testid="draft-details-location"
                 className="w-full rounded-xl border border-line bg-white p-3 text-sm"
                 placeholder={t("createPost.step2.locationPlaceholder")}
-                {...register("location_text")}
+                {...register("location_text", {
+                  onChange: () => markFieldLockedAfterSuggestion("location_text"),
+                })}
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            {/* Primary UX: one event time. End remains available as optional advanced field. */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
-                <label className="mb-1.5 block text-sm font-medium">{t("createPost.step2.eventTimeStart")}</label>
+                <label className="mb-1.5 block text-sm font-medium">
+                  {formValues.post_type === "found"
+                    ? t("createPost.assistant.eventTimeFound")
+                    : formValues.post_type === "lost"
+                      ? t("createPost.assistant.eventTimeLost")
+                      : t("createPost.step2.eventTimeStart")}
+                </label>
                 <input
                   type="datetime-local"
+                  data-testid="event-time-start"
                   className="w-full rounded-xl border border-line bg-white p-3 text-sm"
-                  {...register("event_time_start")}
+                  {...register("event_time_start", {
+                    onChange: () => markFieldLockedAfterSuggestion("event_time_start"),
+                  })}
                 />
               </div>
               <div>
-                <label className="mb-1.5 block text-sm font-medium">{t("createPost.step2.eventTimeEnd")}</label>
+                <label className="mb-1.5 block text-sm font-medium text-ink/60">
+                  {t("createPost.step2.eventTimeEndOptional")}
+                </label>
                 <input
                   type="datetime-local"
+                  data-testid="event-time-end"
                   className="w-full rounded-xl border border-line bg-white p-3 text-sm"
-                  {...register("event_time_end")}
+                  {...register("event_time_end", {
+                    onChange: () => markFieldLockedAfterSuggestion("event_time_end"),
+                  })}
                 />
               </div>
             </div>
@@ -1254,10 +1797,13 @@ export function CreateDraftForm() {
               <p className="text-xs text-red-600">{t("createPost.validation.timeEndBeforeStart")}</p>
             )}
 
+            {/* Step 2 image path remains for manual/regression; reuses same redaction + camera safety. */}
             <ImageRedactionEditor
               onRedactedFile={handleRedactedFile}
               onCancel={handleRemoveImage}
               initialImage={selectedImage}
+              requireRedaction={isStudentCardCategory}
+              privacyWarning={studentCardPrivacyWarning}
             />
 
             {selectedImage && visionAvailable && (
@@ -1285,14 +1831,30 @@ export function CreateDraftForm() {
         )}
 
         {step === 3 && (
-          <fieldset className="space-y-4 rounded-2xl border border-line bg-panel p-4">
+          <fieldset className="space-y-4 rounded-2xl border border-line bg-panel p-4" data-testid="draft-step-3">
             <legend className="text-sm font-semibold text-accent">{t("createPost.step3.label")}</legend>
+
+            {isStudentCardCategory && (
+              <div
+                className="rounded-xl border border-amber-400 bg-amber-50 p-3 text-left"
+                data-testid="student-card-privacy-warning"
+                role="alert"
+              >
+                <p className="text-xs font-semibold text-amber-950">
+                  {t("createPost.step3.studentCardPrivacyTitle")}
+                </p>
+                <p className="mt-1 text-xs leading-relaxed text-amber-900/90">
+                  {t("createPost.step3.studentCardPrivacyBody")}
+                </p>
+              </div>
+            )}
 
             <div>
               <label className="mb-1.5 block text-sm font-medium">{t("createPost.step3.privateInfo")}</label>
               <textarea
                 className="min-h-[80px] w-full rounded-xl border border-line bg-white p-3 text-sm"
                 placeholder={t("createPost.step3.privateInfoPlaceholder")}
+                data-testid="private-identifying-info"
                 {...register("private_identifying_info")}
               />
               <p className="mt-1 text-xs text-ink/50">{t("createPost.step3.privateInfoHelp")}</p>
@@ -1305,7 +1867,9 @@ export function CreateDraftForm() {
                 <span>{formValues.post_type ? t(`createPost.step1.${formValues.post_type}`) : "-"}</span>
 
                 <span className="text-ink/50">{t("createPost.step3.reviewCategory")}</span>
-                <span>{formValues.category ? t(`createPost.step1.categories.${formValues.category}`) : "-"}</span>
+                <span data-testid="step3-review-category">
+                  {formValues.category ? t(`createPost.step1.categories.${formValues.category}`) : "-"}
+                </span>
 
                 <span className="text-ink/50">{t("createPost.step3.reviewDescription")}</span>
                 <span>{formValues.description || "-"}</span>
@@ -1320,14 +1884,45 @@ export function CreateDraftForm() {
                 <span>{formValues.event_time_end || "-"}</span>
 
                 <span className="text-ink/50">{t("createPost.step3.reviewPrivate")}</span>
-                <span>{formValues.private_identifying_info ? t("createPost.step3.reviewYes") : t("createPost.step3.reviewNo")}</span>
+                <span data-testid="step3-review-private">
+                  {formValues.private_identifying_info
+                    ? t("createPost.step3.reviewYes")
+                    : t("createPost.step3.reviewNo")}
+                </span>
 
                 <span className="text-ink/50">{t("createPost.step3.reviewImage")}</span>
-                <span>{selectedImage ? t("createPost.step3.reviewYes") : t("createPost.step3.reviewNo")}</span>
+                <span data-testid="step3-review-image">
+                  {!selectedImage
+                    ? t("createPost.step3.reviewImageNone")
+                    : imagePipelineStatus === "error"
+                      ? t("createPost.step3.imageUploadRetry")
+                      : isStudentCardCategory
+                        ? imageUsedRedaction && imageRedactionRects.length > 0
+                          ? t("createPost.step3.reviewImageRedactedPublic")
+                          : t("createPost.step3.reviewImageRedactionRequired")
+                        : t("createPost.step3.reviewImageAttached")}
+                </span>
               </div>
+              {selectedImage && isStudentCardCategory && imageUsedRedaction && (
+                <p className="text-[11px] text-ink/50" data-testid="step3-image-redaction-note">
+                  {t("createPost.step2.redaction.applied")}
+                </p>
+              )}
             </div>
 
-            {serverError && <p className="text-sm text-red-600">{serverError}</p>}
+            {serverError && (
+              <p
+                className="text-sm text-red-600"
+                data-testid={
+                  imagePipelineStatus === "error"
+                    ? "image-upload-retry-error"
+                    : "step3-server-error"
+                }
+                role="alert"
+              >
+                {serverError}
+              </p>
+            )}
           </fieldset>
         )}
 
@@ -1351,8 +1946,14 @@ export function CreateDraftForm() {
             </button>
           ) : (
             <button
-              type="submit"
+              // type="button" (not submit): advancing Step 2→3 replaces Next with this CTA
+              // in the same slot; a lingering click must not auto-submit the form.
+              type="button"
               disabled={isSubmitting}
+              data-testid="preview-post-cta"
+              onClick={() => {
+                void handleSubmit(onSubmit)();
+              }}
               className="flex-1 rounded-full bg-accent py-2.5 text-sm font-medium text-white disabled:opacity-50"
             >
               {isSubmitting ? "..." : t("createPost.submit")}
