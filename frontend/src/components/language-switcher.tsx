@@ -9,9 +9,7 @@ export function LanguageSwitcher() {
   const auth = useAuth();
 
   return (
-    <div className="flex items-center gap-2 rounded-full border border-line bg-surface px-2 py-1">
-      <span className="text-xs text-slate-500">{t("language.label")}</span>
-      <div className="flex gap-1">
+    <div className="flex shrink-0 items-center gap-1 rounded-full border border-line bg-surface p-1">
         {locales.map((locale) => {
           const isActive = i18n.resolvedLanguage === locale;
 
@@ -21,8 +19,8 @@ export function LanguageSwitcher() {
               type="button"
               onClick={() => void auth.changeLocale(locale)}
               className={[
-                "rounded-full px-3 py-1 text-xs font-semibold uppercase transition",
-                isActive ? "bg-accent text-white" : "bg-transparent text-slate-600"
+                "min-h-8 min-w-9 rounded-full px-2.5 py-1 text-xs font-semibold uppercase transition",
+                isActive ? "bg-navy text-white shadow-sm" : "bg-transparent text-muted hover:text-ink"
               ].join(" ")}
               aria-pressed={isActive}
             >
@@ -30,7 +28,6 @@ export function LanguageSwitcher() {
             </button>
           );
         })}
-      </div>
     </div>
   );
 }

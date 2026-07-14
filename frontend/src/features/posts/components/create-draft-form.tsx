@@ -983,7 +983,7 @@ export function CreateDraftForm() {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="ui-page">
       {pendingResume && (
         <section
           className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-left"
@@ -1565,7 +1565,7 @@ export function CreateDraftForm() {
 
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
         {step === 1 && (
-          <fieldset className="space-y-4 rounded-2xl border border-line bg-panel p-4">
+          <fieldset className="space-y-4 rounded-3xl border border-line bg-panel p-4 shadow-card">
             <legend className="text-sm font-semibold text-accent">{t("createPost.step1.label")}</legend>
 
             <div>
@@ -1614,7 +1614,7 @@ export function CreateDraftForm() {
 
         {step === 2 && (
           <fieldset
-            className="space-y-4 rounded-2xl border border-line bg-panel p-4"
+            className="space-y-4 rounded-3xl border border-line bg-panel p-4 shadow-card"
             data-testid="draft-details-step"
           >
             <legend className="text-sm font-semibold text-accent">{t("createPost.step2.label")}</legend>
@@ -1831,7 +1831,7 @@ export function CreateDraftForm() {
         )}
 
         {step === 3 && (
-          <fieldset className="space-y-4 rounded-2xl border border-line bg-panel p-4" data-testid="draft-step-3">
+          <fieldset className="space-y-4 rounded-3xl border border-line bg-panel p-4 shadow-card" data-testid="draft-step-3">
             <legend className="text-sm font-semibold text-accent">{t("createPost.step3.label")}</legend>
 
             {isStudentCardCategory && (
@@ -1860,7 +1860,7 @@ export function CreateDraftForm() {
               <p className="mt-1 text-xs text-ink/50">{t("createPost.step3.privateInfoHelp")}</p>
             </div>
 
-            <div className="space-y-2 rounded-xl bg-slate-50 p-3 text-sm">
+            <div className="space-y-2 rounded-2xl bg-surface p-3 text-sm">
               <h3 className="font-semibold">{t("createPost.step3.reviewTitle")}</h3>
               <div className="grid grid-cols-2 gap-x-3 gap-y-1">
                 <span className="text-ink/50">{t("createPost.step3.reviewPostType")}</span>

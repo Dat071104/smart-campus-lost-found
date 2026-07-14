@@ -45,18 +45,18 @@ export function FeedPage() {
   };
 
   return (
-    <section className="space-y-4">
+    <section className="ui-page">
       {/* Title block */}
-      <div className="rounded-3xl border border-line bg-panel p-4">
-        <p className="text-xs font-semibold uppercase tracking-[0.24em] text-accent">
+      <div className="ui-card">
+        <p className="ui-kicker">
           {t("common.cardLabel")}
         </p>
-        <h2 className="mt-2 text-lg font-semibold">{t("feed.title")}</h2>
-        <p className="mt-2 text-sm text-slate-600">{t("feed.description")}</p>
+        <h2 className="ui-title mt-2">{t("feed.title")}</h2>
+        <p className="ui-subtitle mt-2">{t("feed.description")}</p>
       </div>
 
       {/* Filters block */}
-      <div className="rounded-3xl border border-line bg-panel p-4 space-y-3">
+      <div className="ui-card space-y-3">
         {/* Keyword Search */}
         <input
           type="text"
@@ -66,20 +66,20 @@ export function FeedPage() {
             setKeyword(e.target.value);
             setPage(1);
           }}
-          className="w-full rounded-2xl border border-line bg-surface px-4 py-3 text-sm focus:border-accent focus:outline-none"
+          className="ui-input"
         />
 
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {/* Post Type filter */}
           <div>
-            <label className="block text-xs font-semibold text-slate-500 mb-1">{t("feed.filterType")}</label>
+            <label className="ui-label">{t("feed.filterType")}</label>
             <select
               value={postType}
               onChange={(e) => {
                 setPostType(e.target.value as PostType | "");
                 setPage(1);
               }}
-              className="w-full rounded-2xl border border-line bg-surface px-3 py-2 text-sm focus:border-accent focus:outline-none"
+              className="ui-select"
             >
               <option value="">{t("feed.all")}</option>
               <option value="lost">{t("createPost.step1.lost")}</option>
@@ -89,14 +89,14 @@ export function FeedPage() {
 
           {/* Category filter */}
           <div>
-            <label className="block text-xs font-semibold text-slate-500 mb-1">{t("feed.filterCategory")}</label>
+            <label className="ui-label">{t("feed.filterCategory")}</label>
             <select
               value={category}
               onChange={(e) => {
                 setCategory(e.target.value as PostCategory | "");
                 setPage(1);
               }}
-              className="w-full rounded-2xl border border-line bg-surface px-3 py-2 text-sm focus:border-accent focus:outline-none"
+              className="ui-select"
             >
               <option value="">{t("feed.all")}</option>
               <option value="student_card">{t("createPost.step1.categories.student_card")}</option>
@@ -112,7 +112,7 @@ export function FeedPage() {
 
         {/* Location Filter */}
         <div>
-          <label className="block text-xs font-semibold text-slate-500 mb-1">{t("feed.filterLocation")}</label>
+          <label className="ui-label">{t("feed.filterLocation")}</label>
           <input
             type="text"
             placeholder={t("feed.locationPlaceholder")}
@@ -121,14 +121,14 @@ export function FeedPage() {
               setLocation(e.target.value);
               setPage(1);
             }}
-            className="w-full rounded-2xl border border-line bg-surface px-4 py-2 text-sm focus:border-accent focus:outline-none"
+            className="ui-input py-2.5"
           />
         </div>
 
         {/* Date Filter */}
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
-            <label className="block text-xs font-semibold text-slate-500 mb-1">{t("feed.filterStartDate")}</label>
+            <label className="ui-label">{t("feed.filterStartDate")}</label>
             <input
               type="date"
               value={startDate}
@@ -136,11 +136,11 @@ export function FeedPage() {
                 setStartDate(e.target.value);
                 setPage(1);
               }}
-              className="w-full rounded-2xl border border-line bg-surface px-3 py-2 text-sm focus:border-accent focus:outline-none"
+              className="ui-select"
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-500 mb-1">{t("feed.filterEndDate")}</label>
+            <label className="ui-label">{t("feed.filterEndDate")}</label>
             <input
               type="date"
               value={localEndDate}
@@ -148,7 +148,7 @@ export function FeedPage() {
                 setLocalEndDate(e.target.value);
                 setPage(1);
               }}
-              className="w-full rounded-2xl border border-line bg-surface px-3 py-2 text-sm focus:border-accent focus:outline-none"
+              className="ui-select"
             />
           </div>
         </div>
@@ -157,19 +157,19 @@ export function FeedPage() {
       {/* Main feed list */}
       <div className="space-y-3">
         {isLoading && (
-          <div className="text-center py-8 text-sm text-slate-400">
+          <div className="ui-card-muted py-10">
             {t("health.loading")}
           </div>
         )}
 
         {isError && (
-          <div className="text-center py-8 text-sm text-red-500">
+          <div className="rounded-3xl border border-rose-100 bg-rose-50 p-6 text-center text-sm text-rose-700">
             {t("auth.errors.request_failed")}
           </div>
         )}
 
         {!isLoading && !isError && (!data || data.items.length === 0) && (
-          <div className="text-center py-8 text-sm text-slate-400">
+          <div className="ui-card-muted">
             {t("feed.noPosts")}
           </div>
         )}
@@ -181,7 +181,7 @@ export function FeedPage() {
             <Link
               key={post.id}
               to={`/posts/${post.id}`}
-              className="block rounded-3xl border border-line bg-panel p-4 hover:border-accent transition duration-150"
+              className="block rounded-3xl border border-line bg-panel p-4 shadow-card transition duration-150 hover:border-navy/30 hover:shadow-md"
             >
               <div className="flex items-start justify-between gap-2">
                 <span
@@ -193,7 +193,7 @@ export function FeedPage() {
                 >
                   {post.post_type === "lost" ? t("createPost.step1.lost") : t("createPost.step1.found")}
                 </span>
-                <span className="text-3xs text-slate-400">
+                <span className="text-xs text-muted">
                   {new Date(post.created_at).toLocaleDateString()}
                 </span>
               </div>
@@ -204,13 +204,13 @@ export function FeedPage() {
                 <FeedPostImage imageId={post.public_image_ids[0]} alt={post.title_public} />
               )}
               {post.description_public && (
-                <p className="mt-1 text-sm text-slate-500 line-clamp-2">
+                <p className="mt-2 text-sm leading-relaxed text-muted line-clamp-2">
                   {post.description_public}
                 </p>
               )}
               {post.location_public && (
-                <div className="mt-3 flex items-center gap-1 text-2xs text-slate-400">
-                  <span className="font-semibold">{t("postDetail.location")}:</span>
+                <div className="mt-3 flex items-center gap-1.5 text-xs text-muted">
+                  <span className="font-semibold text-ink/70">{t("postDetail.location")}:</span>
                   <span>{post.location_public}</span>
                 </div>
               )}
@@ -220,21 +220,21 @@ export function FeedPage() {
 
       {/* Pagination Controls */}
       {!isLoading && !isError && data && data.pages > 1 && (
-        <div className="flex items-center justify-between px-2 pt-2">
+        <div className="flex items-center justify-between gap-3 pt-1">
           <button
             onClick={handlePrevPage}
             disabled={page === 1}
-            className="rounded-xl border border-line bg-panel px-4 py-2 text-sm font-semibold disabled:opacity-40"
+            className="ui-btn-secondary px-4 py-2 text-sm"
           >
             {t("feed.prev")}
           </button>
-          <span className="text-xs text-slate-500">
+          <span className="text-xs font-medium text-muted">
             {t("feed.pageInfo", { current: page, total: data.pages })}
           </span>
           <button
             onClick={handleNextPage}
             disabled={page === data.pages}
-            className="rounded-xl border border-line bg-panel px-4 py-2 text-sm font-semibold disabled:opacity-40"
+            className="ui-btn-secondary px-4 py-2 text-sm"
           >
             {t("feed.next")}
           </button>
@@ -252,13 +252,13 @@ function FeedPostImage({ imageId, alt }: { imageId: string; alt: string }) {
   }
 
   return (
-    <div className="mt-3 overflow-hidden rounded-2xl border border-line bg-surface">
+    <div className="mt-3 flex justify-center overflow-hidden rounded-2xl border border-line bg-surface">
       <img
         src={getImageUrl(imageId)}
         alt={alt}
         loading="lazy"
         onError={() => setIsBroken(true)}
-        className="h-48 w-full object-cover"
+        className="block h-auto max-h-[28rem] w-full object-contain"
       />
     </div>
   );
