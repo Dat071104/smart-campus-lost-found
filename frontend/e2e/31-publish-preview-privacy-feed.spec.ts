@@ -201,8 +201,9 @@ test.describe("Publish preview privacy + feed image contract", () => {
     expect(myPosts.ok()).toBeTruthy();
     const created = (await myPosts.json()).find((p: { description_public?: string }) =>
       (p.description_public ?? "").includes(marker),
-    );
+    ) as { id: string; public_image_ids: string[] } | undefined;
     if (!created) throw new Error("published ordinary image post not found");
+    expect(created.public_image_ids.length).toBeGreaterThanOrEqual(1);
     const detail = await request.get(`${API_BASE_URL}/api/v1/posts/${created.id}`);
     expect(detail.ok()).toBeTruthy();
     const detailBody = await detail.json();
@@ -225,6 +226,14 @@ test.describe("Publish preview privacy + feed image contract", () => {
     const feedImg = card.locator("img");
     await expect(feedImg).toBeVisible();
     await expect(feedImg).toHaveAttribute("src", new RegExp(`/api/v1/images/${imageId}`));
+
+    await page.goto("/my-posts");
+    const myPostCard = page.locator("div.ui-card", { hasText: marker }).first();
+    await expect(myPostCard).toBeVisible({ timeout: 15_000 });
+    await expect(myPostCard.locator("img")).toHaveAttribute(
+      "src",
+      new RegExp(`/api/v1/images/${imageId}`),
+    );
 
     await page.goto(`/posts/${created.id}`);
     await expect(page.locator("img").first()).toBeVisible();
@@ -421,7 +430,7 @@ test.describe("Publish preview privacy + feed image contract", () => {
     request,
   }) => {
     // Relies on e2e_seed → demo_seed public images for wallet/phone/key.
-    const feed = await request.get(`${API_BASE_URL}/api/v1/posts?size=20`);
+    const feed = await request.get(`${API_BASE_URL}/api/v1/posts?size=100&keyword=FAKE%20DEMO`);
     expect(feed.ok()).toBeTruthy();
     const items = (await feed.json()).items as Array<{
       category: string;

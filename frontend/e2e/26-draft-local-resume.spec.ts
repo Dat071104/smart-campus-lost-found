@@ -256,6 +256,9 @@ test.describe("Stage H2/H3 final fail-closed local draft resume", () => {
     );
 
     await page.goto("/create-post");
+    // The banner is rendered only after the load effect has scrubbed and
+    // rewritten the legacy record, so wait for that privacy boundary first.
+    await expect(page.getByTestId("draft-local-resume-banner")).toBeVisible({ timeout: 10_000 });
     const storage = await dumpAllStorage(page);
     const blob = JSON.stringify(storage);
     assertForbiddenAbsent(blob, [
@@ -268,7 +271,6 @@ test.describe("Stage H2/H3 final fail-closed local draft resume", () => {
       "Library near",
     ]);
     // Scrubbed record may still offer type/category resume.
-    await expect(page.getByTestId("draft-local-resume-banner")).toBeVisible({ timeout: 10_000 });
     await page.getByTestId("draft-local-restore").click();
     const step1 = page.locator("fieldset", { has: page.getByText("Step 1: Post type") });
     await expect(step1.getByRole("radio", { name: "Found item" })).toBeChecked();
@@ -365,11 +367,14 @@ test.describe("Stage H2/H3 final fail-closed local draft resume", () => {
     );
     await page.goto("/create-post");
     await expect(page.getByTestId("draft-local-resume-banner")).toHaveCount(0);
-    const cleared = await page.evaluate(
-      ({ userId, prefix }) => window.localStorage.getItem(`${prefix}:${userId}`),
-      { userId: user.userId, prefix: STORAGE_PREFIX },
-    );
-    expect(cleared).toBeNull();
+    await expect.poll(
+      () =>
+        page.evaluate(
+          ({ userId, prefix }) => window.localStorage.getItem(`${prefix}:${userId}`),
+          { userId: user.userId, prefix: STORAGE_PREFIX },
+        ),
+      { timeout: 5_000 },
+    ).toBeNull();
   });
 
   test("H3 reminder is local-only; free-text copy truthful; dismiss dedupe; resume restores basics only", async ({

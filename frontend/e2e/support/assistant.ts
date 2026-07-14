@@ -12,7 +12,7 @@ export function uniqueEmail(prefix: string) {
 
 /** Stable marker fragment for feed keyword search (no digits that look like phone PII). */
 export function uniquePublicMarker(prefix: string) {
-  return `${prefix}-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
 export const FORBIDDEN_PROVIDER_TOKENS = [

@@ -161,6 +161,12 @@ class TestPhase12SecurityPrivacy:
         assert feed_post["public_image_ids"] == [public_image_id]
         assert private_image_id not in feed_post["public_image_ids"]
 
+        my_posts_res = client.get("/api/v1/posts/my", headers=auth_headers)
+        assert my_posts_res.status_code == 200
+        my_post = next(item for item in my_posts_res.json() if item["id"] == post_id)
+        assert my_post["public_image_ids"] == [public_image_id]
+        assert private_image_id not in my_post["public_image_ids"]
+
     # --- Test 2: Admin report list excludes private fields ---
 
     def test_admin_report_list_excludes_private_fields(

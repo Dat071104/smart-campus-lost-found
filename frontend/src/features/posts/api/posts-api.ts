@@ -36,6 +36,7 @@ export interface DraftDetailResponse {
   event_time_start: string | null;
   event_time_end: string | null;
   status: string;
+  public_image_ids: string[];
   created_at: string;
   updated_at: string;
 }

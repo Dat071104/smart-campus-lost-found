@@ -4,7 +4,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Navigate, useNavigate } from "react-router-dom";
 
 import { useAuth } from "../features/auth/auth-context";
-import { fetchMyPosts, resolvePost, fetchMatchCandidates, runMatchCandidates, startMatching, uploadPostImage } from "../features/posts/api/posts-api";
+import { fetchMyPosts, getImageUrl, resolvePost, fetchMatchCandidates, runMatchCandidates, startMatching, uploadPostImage } from "../features/posts/api/posts-api";
 
 export function MyPostsPage() {
   const { t } = useTranslation();
@@ -115,6 +115,10 @@ export function MyPostsPage() {
                 </span>
               </div>
 
+              {post.public_image_ids.length > 0 && (
+                <MyPostImage imageId={post.public_image_ids[0]} alt={post.title_public} />
+              )}
+
               <div>
                 <h3 className="text-base font-semibold text-ink">
                   {post.title_public || `[${t(`myPosts.statuses.draft`)}] ${t(`createPost.step1.categories.${post.category}`)}`}
@@ -162,6 +166,22 @@ export function MyPostsPage() {
           ))}
       </div>
     </section>
+  );
+}
+
+function MyPostImage({ imageId, alt }: { imageId: string; alt: string }) {
+  const [failed, setFailed] = useState(false);
+
+  if (failed) return null;
+
+  return (
+    <img
+      src={getImageUrl(imageId)}
+      alt={alt}
+      className="h-36 w-full rounded-xl border border-line object-cover"
+      loading="lazy"
+      onError={() => setFailed(true)}
+    />
   );
 }
 

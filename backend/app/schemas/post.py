@@ -33,6 +33,7 @@ class DraftDetailResponse(BaseModel):
     event_time_start: datetime | None
     event_time_end: datetime | None
     status: str
+    public_image_ids: list[UUID]
     created_at: datetime
     updated_at: datetime
 
