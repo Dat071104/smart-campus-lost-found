@@ -73,3 +73,72 @@ npm run build
 ### Next Step
 
 `User manual test on the open local web app. If accepted, review the exact eight paths and commit only those files.`
+
+### Date
+
+`2026-07-14`
+
+### Phase / Task
+
+`ui/minimal-layout — verification rerun`
+
+### Files Touched
+
+- `IMPLEMENTATION_LOG.md`
+
+### What Changed
+
+- Ran the full currently collected Mode 0 Playwright suite and the opt-in paid D02–D08 + Admin matrix after the presentation-only commit.
+
+### Why
+
+`Verify the minimal UI branch against current executable evidence rather than relying on historical counts from a different branch inventory.`
+
+### Tests Run
+
+```bash
+cd frontend
+PW_REUSE_BACKEND=0 PW_REUSE_FRONTEND=0 npm run e2e:deterministic
+
+PW_LIVE_AI=1 \
+PW_LIVE_DEMO_ASSETS_DIR="D:\Project cua Dat\Image_test" \
+PW_REUSE_BACKEND=1 \
+PW_REUSE_FRONTEND=0 \
+npm run e2e -- e2e/30-demo-matrix-live.spec.ts
+```
+
+### Results
+
+- Mode 0 full suite: `97 passed / 2 failed / 13 skipped` (112 collected, 2.8m).
+- Paid D02–D08 + Admin: `8 passed / 0 failed` (3.1m) after the operator rotated keys.
+- Paid evidence: D07 returned `electronics`; D08 returned reviewable `other`; Admin lifecycle stayed human-controlled.
+
+### Bugs Found
+
+- Deterministic `26-draft-local-resume`: legacy free-text record remains in browser storage instead of being scrubbed on load.
+- Deterministic `31-publish-preview-privacy-feed`: seeded demo data contains no student-card item for the asserted image-contract check.
+
+### Root Cause
+
+`Both failures are baseline main behavior/data-contract gaps exposed by the current test inventory. This branch changed only frontend presentation; neither failing code path is in the UI commit.`
+
+### Fix Applied
+
+`None — fixing either failure would violate this branch's presentation-only boundary.`
+
+### Git Commit
+
+`28bfc23 contains the UI work; verification log commit pending.`
+
+### Push Result
+
+`Not pushed.`
+
+### Remaining Risks
+
+- Do not claim a full deterministic pass for this branch.
+- Paid result is a one-time, opt-in provider proof, not an availability SLA.
+
+### Next Step
+
+`Manual UI review in the open browser; separately route the two deterministic baseline failures to a behavior/data-fix branch if desired.`
