@@ -59,6 +59,14 @@ async function selectAndConfirmImageNoRedaction(page: Page, imagePath = fixtureP
   await expect(page.getByTestId("smart-draft-photo-ready")).toBeVisible();
 }
 
+/** Select an ordinary Smart Draft image but deliberately skip a second confirm action. */
+async function selectImageWithoutSecondConfirm(page: Page, imagePath = fixturePath) {
+  const host = page.getByTestId("smart-draft-redaction-host");
+  await expect(host).toBeVisible();
+  await host.locator('input[type="file"]').setInputFiles(imagePath);
+  await expect(host.locator("canvas")).toBeVisible();
+}
+
 const step2Label = /Step 2: Draft details|Bước 2: Chi tiết bản nháp|Step 2: Description|Bước 2: Mô tả/;
 const step3Label = /Step 3: Review & submit|Bước 3: Xác nhận & gửi/;
 
@@ -676,8 +684,28 @@ test.describe("Smart Draft camera-first + unified prepare", () => {
       });
     });
 
+    const authenticated = page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/api/v1/auth/me") &&
+        response.request().method() === "GET" &&
+        response.ok(),
+    );
     await page.goto("/create-post");
+    await authenticated;
+
+    const localePersisted = page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/api/v1/auth/me/locale") &&
+        response.request().method() === "PATCH" &&
+        response.ok(),
+    );
     await page.getByRole("button", { name: "VI" }).click();
+    await localePersisted;
+    // Locale persistence is asynchronous for authenticated users. Wait until
+    // the UI has actually adopted Vietnamese before preparing this Vietnamese
+    // note; otherwise the merge contract correctly produces the English
+    // campus label ("Cafeteria") from a still-English form locale.
+    await expect(page.getByRole("button", { name: "VI" })).toHaveAttribute("aria-pressed", "true");
     await page.getByTestId("ai-assistant-launcher").click();
     await expect(page.getByTestId("ai-assistant-intents")).toBeVisible();
     await page.getByTestId("assistant-intent-found").click();
@@ -795,7 +823,7 @@ test.describe("Smart Draft camera-first + unified prepare", () => {
     await expect(step2.locator('input[type="datetime-local"]').nth(1)).toHaveValue("");
   });
 
-  test("zero-rectangle photo can be confirmed as photo-ready without Apply redaction", async ({
+  test("zero-rectangle Smart Draft selection is photo-ready without a second image confirmation", async ({
     page,
     request,
   }) => {
@@ -806,7 +834,7 @@ test.describe("Smart Draft camera-first + unified prepare", () => {
     await openAssistant(page);
     await page.getByTestId("assistant-intent-found").click();
     await page.getByTestId("smart-draft-upload-cta").click();
-    await selectAndConfirmImageNoRedaction(page);
+    await selectImageWithoutSecondConfirm(page);
     await expect(page.getByTestId("smart-draft-photo-ready")).toBeVisible();
     // No misleading forced Apply when count is 0.
     await expect(page.getByTestId("image-apply-redaction")).toHaveCount(0);

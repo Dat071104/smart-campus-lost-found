@@ -183,10 +183,9 @@ test.describe("Publish preview privacy + feed image contract", () => {
     await step2.locator('input[type="file"]').setInputFiles(fixturePath);
     const canvas = step2.locator("canvas");
     await expect(canvas).toBeVisible();
-    // Zero-rectangle ordinary path is allowed for non-ID categories.
+    // Zero-rectangle ordinary selection is immediately form-owned. It must
+    // survive to reviewed publish without a second "Use this image" click.
     await expect(step2.getByTestId("image-redaction-rect-count")).toContainText(/0/);
-    await step2.getByTestId("image-use-without-redaction").click();
-    await expect(step2.getByTestId("image-redaction-done")).toBeVisible();
 
     await goToStep3(page);
     await expect(page.getByTestId("step3-review-image")).toContainText(/Attached|Đã đính kèm/);
@@ -201,8 +200,9 @@ test.describe("Publish preview privacy + feed image contract", () => {
     expect(myPosts.ok()).toBeTruthy();
     const created = (await myPosts.json()).find((p: { description_public?: string }) =>
       (p.description_public ?? "").includes(marker),
-    );
+    ) as { id: string; public_image_ids: string[] } | undefined;
     if (!created) throw new Error("published ordinary image post not found");
+    expect(created.public_image_ids.length).toBeGreaterThanOrEqual(1);
     const detail = await request.get(`${API_BASE_URL}/api/v1/posts/${created.id}`);
     expect(detail.ok()).toBeTruthy();
     const detailBody = await detail.json();
@@ -225,6 +225,14 @@ test.describe("Publish preview privacy + feed image contract", () => {
     const feedImg = card.locator("img");
     await expect(feedImg).toBeVisible();
     await expect(feedImg).toHaveAttribute("src", new RegExp(`/api/v1/images/${imageId}`));
+
+    await page.goto("/my-posts");
+    const myPostCard = page.locator("div.ui-card", { hasText: marker }).first();
+    await expect(myPostCard).toBeVisible({ timeout: 15_000 });
+    await expect(myPostCard.locator("img")).toHaveAttribute(
+      "src",
+      new RegExp(`/api/v1/images/${imageId}`),
+    );
 
     await page.goto(`/posts/${created.id}`);
     await expect(page.locator("img").first()).toBeVisible();
@@ -304,6 +312,56 @@ test.describe("Publish preview privacy + feed image contract", () => {
     await expect(card.locator("img")).toHaveCount(0);
     // No broken-image tile placeholder.
     await expect(card.locator("img[alt]")).toHaveCount(0);
+  });
+
+  test("owner can attach an image after publishing a no-photo post and sees it without reload", async ({
+    page,
+    request,
+  }) => {
+    const marker = `E2E-LATE-IMG-${Date.now()}`;
+    const user = await registerAndLogin(request, uniqueEmail("e2e-late-img"));
+    await setSessionToken(page, user.token);
+
+    await fillManualThroughStep2(page, {
+      category: "electronics",
+      description: `E2E attach image after publish ${marker}`,
+    });
+    await goToStep3(page);
+    await previewAndPublish(page);
+
+    const myPostsResponse = await request.get(`${API_BASE_URL}/api/v1/posts/my`, {
+      headers: { Authorization: `Bearer ${user.token}` },
+    });
+    expect(myPostsResponse.ok()).toBeTruthy();
+    const created = (await myPostsResponse.json()).find((post: { description_public?: string }) =>
+      (post.description_public ?? "").includes(marker),
+    ) as { id: string; public_image_ids: string[] } | undefined;
+    if (!created) throw new Error("published no-photo post not found");
+    expect(created.public_image_ids).toEqual([]);
+
+    await page.goto("/my-posts");
+    const myPostCard = page.locator("div.ui-card", { hasText: marker }).first();
+    await expect(myPostCard).toBeVisible({ timeout: 15_000 });
+    await expect(myPostCard.locator("img")).toHaveCount(0);
+
+    const uploadResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        response.url().includes(`/api/v1/posts/${created.id}/images?scope=public`),
+    );
+    await myPostCard.locator('input[type="file"]').setInputFiles(fixturePath);
+    expect((await uploadResponse).ok()).toBeTruthy();
+
+    const refreshedCard = page.locator("div.ui-card", { hasText: marker }).first();
+    const attachedImage = refreshedCard.locator("img");
+    await expect(attachedImage).toBeVisible({ timeout: 15_000 });
+    const imageSrc = await attachedImage.getAttribute("src");
+    expect(imageSrc).toMatch(/\/api\/v1\/images\//);
+
+    await page.goto("/feed");
+    const feedCard = page.locator("a", { hasText: marker }).first();
+    await expect(feedCard).toBeVisible({ timeout: 15_000 });
+    await expect(feedCard.locator("img")).toHaveAttribute("src", imageSrc!);
   });
 
   test("student-card: no rectangle blocks public redacted publish path", async ({
@@ -421,7 +479,7 @@ test.describe("Publish preview privacy + feed image contract", () => {
     request,
   }) => {
     // Relies on e2e_seed → demo_seed public images for wallet/phone/key.
-    const feed = await request.get(`${API_BASE_URL}/api/v1/posts?size=20`);
+    const feed = await request.get(`${API_BASE_URL}/api/v1/posts?size=100&keyword=FAKE%20DEMO`);
     expect(feed.ok()).toBeTruthy();
     const items = (await feed.json()).items as Array<{
       category: string;

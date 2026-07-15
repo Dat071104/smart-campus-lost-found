@@ -22,9 +22,7 @@ export type CapabilitiesSnapshot = {
   vision_suggest: boolean;
 };
 
-export async function fetchCapabilitiesAsE2eAdmin(
-  baseUrl: string = MODE0_API_BASE,
-): Promise<CapabilitiesSnapshot> {
+async function loginAsE2eAdmin(baseUrl: string = MODE0_API_BASE): Promise<string> {
   const loginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -44,9 +42,16 @@ export async function fetchCapabilitiesAsE2eAdmin(
   if (!loginJson.access_token) {
     throw new Error("Mode 0 preflight: login response missing access_token");
   }
+  return loginJson.access_token;
+}
+
+export async function fetchCapabilitiesAsE2eAdmin(
+  baseUrl: string = MODE0_API_BASE,
+): Promise<CapabilitiesSnapshot> {
+  const token = await loginAsE2eAdmin(baseUrl);
 
   const capsRes = await fetch(`${baseUrl}/api/v1/capabilities`, {
-    headers: { Authorization: `Bearer ${loginJson.access_token}` },
+    headers: { Authorization: `Bearer ${token}` },
   });
   if (!capsRes.ok) {
     const body = await capsRes.text();
@@ -102,6 +107,33 @@ export async function assertMode0BackendForDeterministicSuite(): Promise<void> {
         "       $env:PW_LIVE_AI='1'; npm run e2e -- e2e/28-ai-live-hosted-smoke.spec.ts",
         "",
         "See docs/runbooks/playwright-deterministic-mode0.md",
+      ].join("\n"),
+    );
+  }
+
+  // Capabilities are entitlement-aware: an AI-enabled backend can still return
+  // false for an admin with no redeemed code. Probe the endpoint contract too,
+  // so that case is not mistaken for a true Mode 0 backend.
+  const token = await loginAsE2eAdmin();
+  const probeRes = await fetch(`${MODE0_API_BASE}/api/v1/text-ai/suggest`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ description: "Mode zero deterministic probe." }),
+  });
+  if (!probeRes.ok) {
+    throw new Error(`Mode 0 preflight: text suggestion probe failed (HTTP ${probeRes.status}).`);
+  }
+  const probe = (await probeRes.json()) as { source?: string };
+  if (probe.source !== "disabled") {
+    throw new Error(
+      [
+        "Deterministic Playwright requires the AI runtime itself to be disabled.",
+        `The reused backend returned text suggestion source=${String(probe.source)}.`,
+        "A no-entitlement capability response is not equivalent to Mode 0.",
+        "Stop the compose backend so Playwright can start its host Mode 0 backend, then rerun.",
       ].join("\n"),
     );
   }

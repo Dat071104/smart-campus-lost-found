@@ -63,6 +63,7 @@ def _post_to_draft_detail(post: Post) -> DraftDetailResponse:
         event_time_start=post.event_time_start,
         event_time_end=post.event_time_end,
         status=post.status.value,
+        public_image_ids=post.public_image_ids,
         created_at=post.created_at,
         updated_at=post.updated_at,
     )
@@ -421,6 +422,7 @@ def get_my_posts(
 ) -> list[DraftDetailResponse]:
     posts = (
         db.query(Post)
+        .options(selectinload(Post.images))
         .filter(Post.owner_user_id == current_user.id)
         .order_by(Post.created_at.desc())
         .all()
