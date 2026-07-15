@@ -42,7 +42,10 @@ async function goToStep3(page: import("@playwright/test").Page) {
   return step3;
 }
 
-async function previewAndPublish(page: import("@playwright/test").Page) {
+async function previewAndPublish(
+  page: import("@playwright/test").Page,
+  privateMarker?: string,
+) {
   await Promise.race([
     page.getByTestId("preview-post-cta").click().catch(() => undefined),
     page.getByRole("heading", { name: "Public Post Preview" }).waitFor({ timeout: 15_000 }),
@@ -50,6 +53,9 @@ async function previewAndPublish(page: import("@playwright/test").Page) {
   await expect(page.getByRole("heading", { name: "Public Post Preview" })).toBeVisible({
     timeout: 15_000,
   });
+  if (privateMarker) {
+    await expect(page.getByText(privateMarker)).toHaveCount(0);
+  }
   await expect(page.getByRole("checkbox", { name: /I confirm that I have reviewed the preview/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /Save as Draft Only/ })).toBeVisible();
   await expect(page.getByRole("button", { name: "Confirm and Publish", exact: true })).toBeVisible();
@@ -171,6 +177,7 @@ test.describe("Publish preview privacy + feed image contract", () => {
     request,
   }) => {
     const marker = `E2E-IMG-ORD-${Date.now()}`;
+    const privateMarker = `E2E-IMG-PRIVATE-${Date.now()}`;
     const owner = await registerAndLogin(request, uniqueEmail("e2e-img-ord"));
     const viewer = await registerAndLogin(request, uniqueEmail("e2e-img-viewer"));
     await setSessionToken(page, owner.token);
@@ -191,14 +198,17 @@ test.describe("Publish preview privacy + feed image contract", () => {
     await expect(page.getByTestId("step3-review-image")).toContainText(/Attached|Đã đính kèm/);
     await expect(page.getByTestId("step3-review-image")).not.toHaveText("—");
     await expect(page.getByTestId("step3-review-image")).not.toHaveText("-");
+    await page.getByTestId("private-identifying-info").fill(privateMarker);
+    await expect(page.getByTestId("step3-review-private")).toHaveText(/Yes|Có/);
 
-    await previewAndPublish(page);
+    await previewAndPublish(page, privateMarker);
 
     const myPosts = await request.get(`${API_BASE_URL}/api/v1/posts/my`, {
       headers: { Authorization: `Bearer ${owner.token}` },
     });
     expect(myPosts.ok()).toBeTruthy();
-    const created = (await myPosts.json()).find((p: { description_public?: string }) =>
+    const myPostsBody = await myPosts.json();
+    const created = myPostsBody.find((p: { description_public?: string }) =>
       (p.description_public ?? "").includes(marker),
     ) as { id: string; public_image_ids: string[] } | undefined;
     if (!created) throw new Error("published ordinary image post not found");
@@ -206,6 +216,7 @@ test.describe("Publish preview privacy + feed image contract", () => {
     const detail = await request.get(`${API_BASE_URL}/api/v1/posts/${created.id}`);
     expect(detail.ok()).toBeTruthy();
     const detailBody = await detail.json();
+    expect(JSON.stringify(detailBody)).not.toContain(privateMarker);
     expect(detailBody.public_image_ids.length).toBeGreaterThanOrEqual(1);
 
     const imageId = detailBody.public_image_ids[0] as string;

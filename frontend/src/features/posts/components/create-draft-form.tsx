@@ -927,37 +927,53 @@ export function CreateDraftForm() {
       const draft = await createDraft(payload, token);
       if (selectedImage) {
         setImagePipelineStatus("uploading");
-        if (data.category === "student_card") {
-          // Server-verifiable public derivative only. Client rectangles are not proof.
-          if (!imageSourceFile || imageRedactionRects.length === 0) {
-            setImagePipelineStatus("error");
-            setServerError(t("createPost.step3.imageRedactionRequired"));
-            return;
+        try {
+          if (data.category === "student_card") {
+            // Server-verifiable public derivative only. Client rectangles are not proof.
+            if (!imageSourceFile || imageRedactionRects.length === 0) {
+              setImagePipelineStatus("error");
+              setServerError(t("createPost.step3.imageRedactionRequired"));
+              return;
+            }
+            const redacted = await uploadServerRedactedStudentCardImage(
+              draft.id,
+              imageSourceFile,
+              imageRedactionRects,
+              token,
+            );
+            if (!redacted.server_redaction_applied || redacted.scope !== "public") {
+              setImagePipelineStatus("error");
+              setServerError(t("createPost.step3.imageDerivativeFailed"));
+              return;
+            }
+          } else {
+            // Ordinary items: public-scope generic upload after client confirm.
+            const uploaded = await uploadPostImage(
+              draft.id,
+              selectedImage,
+              "public",
+              token,
+            );
+            if (uploaded.scope !== "public") {
+              setImagePipelineStatus("error");
+              setServerError(t("createPost.step3.imageUploadRetry"));
+              return;
+            }
           }
-          const redacted = await uploadServerRedactedStudentCardImage(
-            draft.id,
-            imageSourceFile,
-            imageRedactionRects,
-            token,
+        } catch (error) {
+          const code = (error as { error_code?: string } | null)?.error_code;
+          setImagePipelineStatus("error");
+          setServerError(
+            code === "unsupported_image_type" ||
+              code === "image_too_large" ||
+              code === "redaction_rectangles_required" ||
+              code === "redaction_rectangles_invalid" ||
+              code === "redaction_derivative_failed" ||
+              code === "server_redaction_category_required"
+              ? getImageUploadErrorMessage(error)
+              : getAuthMessageKey(error, "errors.request_failed"),
           );
-          if (!redacted.server_redaction_applied || redacted.scope !== "public") {
-            setImagePipelineStatus("error");
-            setServerError(t("createPost.step3.imageDerivativeFailed"));
-            return;
-          }
-        } else {
-          // Ordinary items: public-scope generic upload after client confirm.
-          const uploaded = await uploadPostImage(
-            draft.id,
-            selectedImage,
-            "public",
-            token,
-          );
-          if (uploaded.scope !== "public") {
-            setImagePipelineStatus("error");
-            setServerError(t("createPost.step3.imageUploadRetry"));
-            return;
-          }
+          return;
         }
         setImagePipelineStatus("ready");
       }
@@ -965,20 +981,6 @@ export function CreateDraftForm() {
       setPreviewData(preview);
       setPreviewToken(preview.preview_token);
     } catch (error) {
-      const code = (error as { error_code?: string } | null)?.error_code;
-      if (
-        code === "unsupported_image_type" ||
-        code === "image_too_large" ||
-        code === "redaction_rectangles_required" ||
-        code === "redaction_rectangles_invalid" ||
-        code === "redaction_derivative_failed" ||
-        code === "server_redaction_category_required"
-      ) {
-        setImagePipelineStatus(selectedImage ? "error" : "none");
-        setServerError(getImageUploadErrorMessage(error));
-        return;
-      }
-      setImagePipelineStatus(selectedImage ? "error" : imagePipelineStatus);
       setServerError(getAuthMessageKey(error, "errors.request_failed"));
     }
   };

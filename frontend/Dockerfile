@@ -26,6 +26,8 @@ RUN printf '%s\n' \
     '    worker_connections 1024;' \
     '}' \
     'http {' \
+    '    # Permit the backend 5 MiB image limit plus multipart/form-data overhead.' \
+    '    client_max_body_size 6m;' \
     '    include       /etc/nginx/mime.types;' \
     '    default_type  application/octet-stream;' \
     '    sendfile      on;' \
