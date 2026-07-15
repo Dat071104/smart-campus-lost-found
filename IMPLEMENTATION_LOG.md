@@ -186,3 +186,24 @@ npm run e2e -- e2e/30-demo-matrix-live.spec.ts
 ### Release boundary
 
 `Changes are uncommitted and unstaged. No merge, security-layer work, deploy, or push occurred. The remaining gate is the requested manual verification on the rebuilt Compose web app.`
+
+---
+
+## 2026-07-15 - Manual acceptance, integration, and deployment preparation
+
+### Integration
+
+- Manual verification was accepted by the user.
+- The narrow repair was committed as `5d1ad09 fix(posts): preserve selected images through publish` on `ui/minimal-layout`.
+- The complete `ui/minimal-layout` history was merged into `main` as `4ca9633 merge: ui/minimal-layout`; no merge conflict occurred.
+- Local test artifacts and `.agent_ops` remain outside Git staging and commits.
+
+### Deployment preparation
+
+- `docker compose -f infra/docker-compose.yml config --quiet` passes.
+- Current local Compose services are healthy: PostgreSQL, backend, and frontend; `/api/v1/health/ready` reports database `ok` and `http://localhost:8080` returns `200`.
+- This is a verified local/demo Compose path, not a production deployment. The present compose file pins `APP_ENV=development` and `APP_DEBUG=true`; the optional Caddy proxy uses `tls internal` for local TLS.
+
+### Release gate
+
+Before a public deployment, select the target host/domain and provide deployment-scoped secrets out of band. Production configuration must use a non-default JWT secret, production environment settings, target origin/TLS, persistent backups/object storage, and production-appropriate rate limiting/logging. No deploy or push was performed.
