@@ -338,17 +338,21 @@ function MatchCandidatesSection({ postId, token }: { postId: string; token: stri
 
 /**
  * Minimal image upload button for post owner.
- * Attaches a private image to a post (scope=private by default).
+ * Attaches a public image to an active post so it can appear in Feed and My Posts.
+ * Student-card uploads remain private unless they use the server-redacted path.
  */
 function PostImageUploadButton({ postId, token }: { postId: string; token: string }) {
   const { t } = useTranslation();
+  const queryClient = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
 
   const uploadMutation = useMutation({
-    mutationFn: (file: File) => uploadPostImage(postId, file, "private", token),
+    mutationFn: (file: File) => uploadPostImage(postId, file, "public", token),
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["my-posts", token] });
+      queryClient.invalidateQueries({ queryKey: ["public-posts"] });
       setError(null);
       setSuccess(true);
       setTimeout(() => setSuccess(false), 2000);

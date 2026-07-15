@@ -610,7 +610,14 @@ export function CreateDraftForm() {
       }
 
       const current = getValues();
-      const smartDraftLocale = i18n.resolvedLanguage === "en" ? "en" : "vi";
+      // Prefer the authenticated user's persisted choice. i18next updates its
+      // resolved language asynchronously, so relying only on that transient
+      // value can apply an English campus label immediately after the user
+      // switches to Vietnamese and submits Smart Draft.
+      const smartDraftLocale =
+        currentUser?.locale === "vi" || i18n.language.toLowerCase().startsWith("vi")
+          ? "vi"
+          : "en";
       const merged = mergeUnifiedSmartDraft({
         postType: assistantIntent,
         note: description,

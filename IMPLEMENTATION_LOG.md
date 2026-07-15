@@ -142,3 +142,47 @@ npm run e2e -- e2e/30-demo-matrix-live.spec.ts
 ### Next Step
 
 `Manual UI review in the open browser; separately route the two deterministic baseline failures to a behavior/data-fix branch if desired.`
+
+---
+
+## 2026-07-15 - Image selection evidence sync and regression triage
+
+### Scope
+
+- Synced root instructions with `.agent_ops`: this root log/AGENTS file holds stable policy; `.agent_ops/CURRENT_PHASE.md` holds dynamic branch/task truth.
+- Narrow behavior: normal image selection in Smart Draft and manual flow must survive to Step 3 and reviewed publish; student-card redaction is unchanged.
+
+### Evidence and root cause
+
+- User screenshot shows Step 3 says `Không có ảnh (được)` after image selection, while a later My Posts attachment displays correctly.
+- `ImageRedactionEditor.handleFileSelect` updates only local editor state. The form receives `selectedImage` only after a second `Dùng ảnh này` action.
+- Therefore no upload request exists for the original publish. This is a pre-upload state handoff bug, not a Feed renderer or paid-provider failure.
+
+### Claim boundary
+
+- The existing My Posts later-attachment candidate changes that request to `scope=public` and refreshes caches, but does not cure the Step 3 omission.
+- No stage, commit, merge, security-layer work, deployment, or push occurred.
+
+---
+
+## 2026-07-15 - Image selection continuity repair verified
+
+### Root cause and repair
+
+- Ordinary file and camera-frame selection previously remained inside `ImageRedactionEditor` until the optional second confirmation button was pressed. Step 3 consequently had no form-owned file and publishing sent no upload.
+- Non-student-card selections now become form-owned immediately; the editor remains available for optional redaction. Student-card images still require explicit redaction and the dedicated server-redacted path.
+- The later My Posts attachment path uses `scope=public` and invalidates both owner and Feed caches, so a newly attached public image appears without reload.
+- Smart Draft resolves deterministic location labels from the persisted account locale, avoiding an English label while a Vietnamese locale transition completes.
+
+### Verification
+
+- `npm run build`: **PASS** (existing Vite chunk-size warning only).
+- Focused image selection regression: **27 passed**.
+- Locale-sensitive Smart Draft case: **8 repeated passes**.
+- Full deterministic Playwright suite: **100 passed / 13 opt-in-live skipped / 0 failed** (113 collected, 4.1m).
+- Compose rebuild plus `/health/ready`: **healthy**.
+- Paid live `LIVE-03` against Compose with `D01_found_wallet_vi_photo.png.png`: **1 passed**; vision returned wallet and the photo reached Review without a second image-confirmation action.
+
+### Release boundary
+
+`Changes are uncommitted and unstaged. No merge, security-layer work, deploy, or push occurred. The remaining gate is the requested manual verification on the rebuilt Compose web app.`

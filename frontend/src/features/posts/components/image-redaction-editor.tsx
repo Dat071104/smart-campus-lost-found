@@ -198,11 +198,18 @@ export function ImageRedactionEditor({
         setRedactedFile(null);
         setAlreadyConfirmed(false);
         setMode("redact");
+        if (!requireRedaction) {
+          onRedactedFile(file, {
+            usedRedaction: false,
+            sourceFile: file,
+            rectangles: [],
+          });
+        }
       },
       "image/png",
       1.0,
     );
-  }, [stopWebcamStream]);
+  }, [onRedactedFile, requireRedaction, stopWebcamStream]);
 
   /** Calculate display size that fits within max bounds while maintaining aspect ratio. */
   const calcDisplaySize = useCallback(
@@ -457,8 +464,20 @@ export function ImageRedactionEditor({
       setRedactedFile(null);
       setAlreadyConfirmed(false);
       setMode("redact");
+
+      // Ordinary photos become form-owned as soon as the user chooses them.
+      // The editor remains open for optional redaction, but reviewed publish
+      // must not silently lose a selected image because a second confirmation
+      // action was skipped. Student cards remain fail-closed below.
+      if (!requireRedaction) {
+        onRedactedFile(file, {
+          usedRedaction: false,
+          sourceFile: file,
+          rectangles: [],
+        });
+      }
     },
-    [stopWebcamStream],
+    [onRedactedFile, requireRedaction, stopWebcamStream],
   );
 
   /** Remove the current image entirely. */

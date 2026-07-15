@@ -318,6 +318,8 @@ test.describe("Stage F: opt-in live hosted smoke", () => {
 
     const canvas = host.locator("canvas");
     await expect(canvas).toBeVisible({ timeout: 30_000 });
+    // Normal selection already belongs to the form before optional redaction.
+    await expect(page.getByTestId("smart-draft-photo-ready")).toBeVisible();
     const box = await canvas.boundingBox();
     if (!box) throw new Error("canvas bounding box not available");
     await canvas.hover({ position: { x: 5, y: 5 } });
